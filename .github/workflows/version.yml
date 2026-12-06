@@ -51,6 +51,18 @@ jobs:
               sys.exit(f"Versions-Platzhalter in index.html nicht gefunden ({n1}/{n2})")
           open(p, "w", encoding="utf-8").write(s)
 
+          # Formulare: Version unten auf der Seite (optional, bricht nicht ab)
+          for p in ("registration-form.html", "group-registration.html"):
+              try:
+                  s = open(p, encoding="utf-8").read()
+              except FileNotFoundError:
+                  continue
+              s = re.sub(r"<!--APP_VERSION-->.*?<!--/APP_VERSION-->",
+                         f"<!--APP_VERSION-->{label}<!--/APP_VERSION-->", s, flags=re.S)
+              s = re.sub(r'(id="appVersion" title=")[^"]*(")',
+                         rf'\g<1>Version {version} · Commit {sha} · {stamp}\g<2>', s)
+              open(p, "w", encoding="utf-8").write(s)
+
           p = "sw.js"
           s = open(p, encoding="utf-8").read()
           s, n3 = re.subn(r"const CACHE_NAME = '[^']*'; // @auto-version",
@@ -65,7 +77,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html sw.js
+          git add index.html sw.js registration-form.html group-registration.html
           git diff --cached --quiet && { echo "Keine Aenderung"; exit 0; }
           git commit -m "Version v${VERSION}"
           git push origin HEAD:main
