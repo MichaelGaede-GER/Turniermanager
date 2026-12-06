@@ -247,6 +247,7 @@ var eventId = null;
 var groupEditMode = false;
 var groupEditToken = null;
 var existingGroupCode = null;
+var existingGroupConfirm = null;
 var dbIdByParticipantId = {}; // DOM-participantId -> bestehende participants.id (nur im Edit-Modus)
 var blockedParticipants = {}; // DOM-participantId -> true, wenn ESID zu einer gesperrten Person gehört
 
@@ -796,6 +797,11 @@ async function init() {
       groupEditMode = true;
       groupEditToken = editParam;
       existingGroupCode = editR.data[0].group_tp || null;
+      existingGroupConfirm = {
+        confirm_status: editR.data[0].confirm_status || null,
+        confirm_token:  editR.data[0].confirm_token  || null,
+        withdraw_token: editR.data[0].withdraw_token || null
+      };
       prefillGroupLeader(editR.data[0]);
       editR.data.forEach(function(p) {
         var domId = addParticipantRow();
@@ -2534,10 +2540,27 @@ async function submitGroupRegistration() {
 
   var r;
   if (groupEditMode) {
-    // Jede Person einzeln per UPDATE aktualisieren (bestehende IDs), statt neue Zeilen anzulegen.
+    // Bestehende Personen per UPDATE aktualisieren. Im Bearbeitungsmodus NEU hinzugefügte
+    // Personen haben noch keinen Datensatz — ein UPDATE würde sie stillschweigend verwerfen
+    // (Bug: Gruppe mit 17 Personen in der Mail, aber nur 3 in der DB). Diese werden daher
+    // per INSERT angelegt und übernehmen den Bestätigungsstatus der bestehenden Gruppe.
+    var existingIds = {};
+    Object.keys(dbIdByParticipantId).forEach(function(k) { existingIds[dbIdByParticipantId[k]] = true; });
+    var newRows = rows.filter(function(row) { return !existingIds[row.id]; });
+    var updRows = rows.filter(function(row) { return existingIds[row.id]; });
     var updateErrors = [];
-    for (var _ui = 0; _ui < rows.length; _ui++) {
-      var rowCopy = Object.assign({}, rows[_ui]);
+    if (newRows.length) {
+      newRows.forEach(function(row) {
+        var gc = existingGroupConfirm || {};
+        row.confirm_status = gc.confirm_status || 'confirmed';
+        if (gc.confirm_token)  row.confirm_token  = gc.confirm_token;
+        if (gc.withdraw_token) row.withdraw_token = gc.withdraw_token;
+      });
+      var ir = await db.rpc('pub_insert_participants', { p_rows: newRows });
+      if (ir.error) updateErrors.push(ir.error.message);
+    }
+    for (var _ui = 0; _ui < updRows.length; _ui++) {
+      var rowCopy = Object.assign({}, updRows[_ui]);
       var rowId = rowCopy.id; delete rowCopy.id;
       var ur = await db.rpc('pub_update_participant', { p_id: rowId, p_token: groupEditToken, p_row: rowCopy });
       if (ur.error) updateErrors.push(ur.error.message);
