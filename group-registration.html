@@ -139,7 +139,7 @@
             <div class="esid-hint" data-i18n="st_airport_hint">Airport Hamburg pick up and drop off only</div>
           </div>
           <div class="form-group"><label data-i18n="st_airport_transfer">Airport Transfer</label>
-            <select id="g_airport_plus" disabled><option value="Nein" selected>No</option></select>
+            <select id="g_airport_plus" disabled><option value="Ja – Beide" selected>Yes – Both</option></select>
           </div>
         </div>
         <div class="form-grid cols-3" style="margin-top:14px">
@@ -287,6 +287,13 @@ var participantCounter = 0;
 var participantIds = []; // order of rows currently in DOM
 var roomShareGroups = {}; // anchorId -> { roomType, members: [ids] }
 var roomShareOf = {};     // memberId -> anchorId (only set for non-anchor sharers)
+// „Zimmer teilen mit: nächste hinzugefügte Person": anchorId -> true. Die nächste per
+// „+ Teilnehmer hinzufügen" angelegte Person wird automatisch diesem Zimmer zugeordnet.
+var shareNextFrom = {};
+// Zuordnung steht fest, kann aber erst greifen, sobald bei der Person die Zimmerfelder
+// sichtbar sind (Package mit Nächten gewählt): memberId -> anchorId
+var pendingJoin = {};
+var suppressAutoShare = false; // beim Laden einer bestehenden Anmeldung keine Auto-Zuordnung
 var ageAutoFilledFlag = {}; // participantId -> true if Age Category was last set automatically (not by the user)
 
 // ---------- I18N ----------
@@ -420,6 +427,12 @@ en: {
   note_esid_review_success: "ℹ️ The following ESIDs were already registered. Your changes for these participants have been submitted to the organizer for review and will be merged into the existing registration:",
   note_requested_room: "🛏 Requested room type",
   note_sharing_with: "👥 Sharing room with",
+  opt_share_next: "➕ The next participant I add",
+  hint_share_next_pending: "🛏 The next participant you add will automatically be placed in this room.",
+  hint_sharing_badge: "🛏 Shares room with: ",
+  toast_auto_shared: "🛏 Automatically placed in the room of ",
+  warn_room_no_partner_intro: "The following participants booked a shared room but have no roommate in this group:",
+  warn_room_no_partner_q: "Submit anyway? (e.g. if the roommate registers separately, please name them in the notes.)",
   err_generic: "❌ Error: ",
   err_player_blocked: "⛔ Registration not possible. This player is currently blocked.\nReason: ",
   err_at_least_one_participant: "At least one participant is required",
@@ -584,6 +597,12 @@ de: {
   note_esid_review_success: "ℹ️ Folgende ESIDs waren bereits registriert. Deine Änderungen für diese Teilnehmer wurden zur Prüfung an den Veranstalter übermittelt und werden mit der bestehenden Anmeldung zusammengeführt:",
   note_requested_room: "🛏 Gewünschter Zimmertyp",
   note_sharing_with: "👥 Teilt Zimmer mit",
+  opt_share_next: "➕ Mit der nächsten Person, die ich hinzufüge",
+  hint_share_next_pending: "🛏 Die nächste hinzugefügte Person wird automatisch in dieses Zimmer eingetragen.",
+  hint_sharing_badge: "🛏 Teilt Zimmer mit: ",
+  toast_auto_shared: "🛏 Automatisch ins Zimmer eingetragen von ",
+  warn_room_no_partner_intro: "Folgende Teilnehmer haben ein geteiltes Zimmer gebucht, aber keinen Zimmerpartner in dieser Gruppe:",
+  warn_room_no_partner_q: "Trotzdem absenden? (Falls der Zimmerpartner separat angemeldet wird, bitte in den Notizen angeben.)",
   err_generic: "❌ Fehler: ",
   err_player_blocked: "⛔ Anmeldung nicht möglich. Diese Person ist derzeit gesperrt.\nGrund: ",
   err_at_least_one_participant: "Mindestens ein Teilnehmer ist erforderlich",
@@ -703,26 +722,75 @@ function toast(msg) {
 }
 function v(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
 
-function computeAirportTransfer(arrivalTime, departureTime) {
-  var hasArr = !!arrivalTime, hasDep = !!departureTime;
-  if (hasArr && hasDep) return 'Ja – Beide';
-  if (hasArr) return 'Ja – Ankunft';
-  if (hasDep) return 'Ja – Abflug';
-  return 'Nein';
+// Flughafentransfer wird nicht manuell gewählt, sondern abgeleitet:
+// Transportmittel ist immer „Flugzeug" (Abholung/Bringservice Flughafen Hamburg). Beinhaltet
+// das Package Transport (packages.transport = 'Ja') bzw. ist noch kein Package gewählt, ist
+// der Transfer gebucht — „Beide", außer es sind nur Ankunfts- oder nur Abflugdaten bekannt.
+// Packages ohne Transport ergeben „Nein".
+// Früher zählten hier nur die Uhrzeiten und die Anzeige wurde nur beim Tippen aktualisiert —
+// beim Laden einer bestehenden Anmeldung blieb das Feld deshalb immer auf „No" stehen.
+var TRAVEL_KEYS = ['arrival_date', 'arrival_time', 'flight_in', 'departure_date', 'departure_time', 'flight_out'];
+
+function computeAirportTransfer(tr, includesTransport) {
+  if (includesTransport === false) return 'Nein';
+  tr = tr || {};
+  var hasArr = !!(tr.arrival_date || tr.arrival_time || tr.flight_in);
+  var hasDep = !!(tr.departure_date || tr.departure_time || tr.flight_out);
+  if (hasArr && !hasDep) return 'Ja – Ankunft';
+  if (hasDep && !hasArr) return 'Ja – Abflug';
+  return 'Ja – Beide';
+}
+function packageIncludesTransport(pkgCode) {
+  if (!pkgCode) return null; // noch kein Package → offen, Standard „Ja"
+  var pkg = packagesCache.find(function(p) { return p.code === pkgCode; });
+  if (!pkg) return null;
+  return pkg.transport === 'Ja';
 }
 function airportTransferLabel(val) {
   return (AIRPORT_LABELS[LANG] && AIRPORT_LABELS[LANG][val]) || val;
 }
+function groupTravelValues() {
+  var o = {};
+  TRAVEL_KEYS.forEach(function(k) { o[k] = v('g_' + k) || null; });
+  return o;
+}
+// Effektive Reisedaten einer Person: eigene Angaben (falls „reist abweichend" geöffnet bzw.
+// Gruppen-Standard abgewählt), fehlende Felder fallen auf die Gruppenwerte zurück.
+function participantTravelValues(id) {
+  var g = groupTravelValues();
+  var sameEl = document.getElementById('g_sameTravel');
+  var useSame = sameEl ? sameEl.checked : true;
+  var tf = document.getElementById('p_travelfields_' + id);
+  var individual = !useSame || (tf && tf.classList.contains('open'));
+  if (!individual) return g;
+  var o = {};
+  TRAVEL_KEYS.forEach(function(k) { o[k] = v('p_' + k + '_' + id) || g[k]; });
+  return o;
+}
+function setAirportSelect(sel, val) {
+  if (!sel) return;
+  sel.innerHTML = '<option value="' + val + '" selected>' + airportTransferLabel(val) + '</option>';
+}
 function updateGroupAirportTransfer() {
-  var val = computeAirportTransfer(v('g_arrival_time'), v('g_departure_time'));
-  document.getElementById('g_airport_plus').innerHTML = '<option value="' + val + '" selected>' + airportTransferLabel(val) + '</option>';
+  setAirportSelect(document.getElementById('g_airport_plus'), computeAirportTransfer(groupTravelValues(), null));
+  // Personen ohne eigene Reisedaten erben die Gruppenwerte → mit aktualisieren
+  participantIds.forEach(function(pid) { updateParticipantAirportTransfer(pid); });
 }
 function updateParticipantAirportTransfer(id) {
   var sel = document.getElementById('p_airport_plus_' + id);
   if (!sel) return;
-  var val = computeAirportTransfer(v('p_arrival_time_' + id), v('p_departure_time_' + id));
-  sel.innerHTML = '<option value="' + val + '" selected>' + airportTransferLabel(val) + '</option>';
+  var pkgEl = document.getElementById('p_package_' + id);
+  setAirportSelect(sel, computeAirportTransfer(participantTravelValues(id), packageIncludesTransport(pkgEl ? pkgEl.value : '')));
 }
+// Reagiert auf JEDE Änderung an Reisedaten (Tippen, Datums-/Uhrzeit-Picker, Einfügen)
+function onTravelFieldEdited(e) {
+  var fid = (e.target && e.target.id) || '';
+  var m = fid.match(/^p_(arrival_date|arrival_time|flight_in|departure_date|departure_time|flight_out)_(\d+)$/);
+  if (m) { updateParticipantAirportTransfer(parseInt(m[2], 10)); return; }
+  if (/^g_(arrival_date|arrival_time|flight_in|departure_date|departure_time|flight_out|sameTravel)$/.test(fid)) updateGroupAirportTransfer();
+}
+document.addEventListener('input', onTravelFieldEdited);
+document.addEventListener('change', onTravelFieldEdited);
 
 // ---------- INIT ----------
 async function init() {
@@ -803,11 +871,13 @@ async function init() {
         withdraw_token: editR.data[0].withdraw_token || null
       };
       prefillGroupLeader(editR.data[0]);
+      suppressAutoShare = true;
       editR.data.forEach(function(p) {
         var domId = addParticipantRow();
         dbIdByParticipantId[domId] = p.id;
         prefillGroupParticipant(domId, p);
       });
+      suppressAutoShare = false;
       var banner = document.getElementById('errorBox');
       if (banner) {
         banner.style.display = 'block';
@@ -830,6 +900,7 @@ async function init() {
   // Start with 2 participant rows to make the "group" nature obvious
   addParticipantRow();
   addParticipantRow();
+  updateGroupAirportTransfer();
 }
 
 // Befüllt einen (bereits per addParticipantRow() angelegten) Teilnehmer-Block mit den
@@ -1110,7 +1181,8 @@ function prefillGroupLeader(p) {
   setVal('g_flight_in', p.flight_in);
   setVal('g_departure_date', p.departure_date); setVal('g_departure_time', p.departure_time);
   setVal('g_flight_out', p.flight_out);
-  setVal('g_airport_plus', p.airport_plus);
+  // Flughafentransfer wird aus den Reisedaten abgeleitet (siehe computeAirportTransfer)
+  updateGroupAirportTransfer();
 }
 
 function prefillGroupParticipant(id, p) {
@@ -1162,7 +1234,8 @@ function prefillGroupParticipant(id, p) {
     }
   }
   setVal('p_hotel_' + id, p.hotel); setVal('p_checkin_' + id, p.checkin); setVal('p_checkout_' + id, p.checkout);
-  var visaEl = document.getElementById('p_visa_' + id); if (visaEl) visaEl.value = p.visa || '';
+  // Ohne gespeicherten Wert „Nein" setzen — '' gibt es als Option nicht, das Feld war dann leer
+  var visaEl = document.getElementById('p_visa_' + id); if (visaEl) visaEl.value = (p.visa === 'Ja') ? 'Ja' : 'Nein';
   // Erst umschalten (blendet den Block ein und baut das Letter-Type-Dropdown auf),
   // dann füllen — sonst landen die Werte in einer noch leeren Auswahlliste.
   if (typeof onConfirmationLetterToggle === 'function') onConfirmationLetterToggle(id);
@@ -1190,6 +1263,7 @@ function prefillGroupParticipant(id, p) {
     var tf = document.getElementById('p_travelfields_' + id);
     if (tf) tf.classList.add('open');
   }
+  updateParticipantAirportTransfer(id);
 
   // Bereits hochgeladenes Ausweisdokument merken und anzeigen
   if (p.passport_doc_url) {
@@ -1411,7 +1485,7 @@ function addParticipantRow() {
     + '<div class="form-group" id="p_shirt_wrap_' + id + '" style="display:none"><label data-i18n="f_shirt">' + t('f_shirt') + '</label><select id="p_shirt_' + id + '"></select></div>'
     + '<div class="form-group"><label data-i18n="f_package">' + t('f_package') + '</label><select id="p_package_' + id + '" onchange="onPackageChange(' + id + ')"><option value="">' + t('ph_loading') + '</option></select></div>'
     + '<div class="form-group" id="p_roomtype_wrap_' + id + '" style="display:none"><label data-i18n="f_roomtype">' + t('f_roomtype') + '</label><select id="p_roomtype_' + id + '" onchange="onRoomTypeChange(' + id + ')"></select></div>'
-    + '<div class="form-group" id="p_shareroom_wrap_' + id + '" style="display:none"><label data-i18n="f_shareroom">' + t('f_shareroom') + '</label><select id="p_shareroom_' + id + '" onchange="onShareRoomChange(' + id + ')"></select></div>'
+    + '<div class="form-group" id="p_shareroom_wrap_' + id + '" style="display:none"><label data-i18n="f_shareroom">' + t('f_shareroom') + '</label><select id="p_shareroom_' + id + '" onchange="onShareRoomChange(' + id + ')"></select><div class="esid-hint" id="p_share_hint_' + id + '" style="color:var(--blue);font-weight:600"></div></div>'
     + '<div class="form-group full" id="p_hotel_wrap_' + id + '" style="display:none"><label data-i18n="f_hotel">' + t('f_hotel') + '</label><select id="p_hotel_' + id + '"></select></div>'
     + '<div class="form-group" id="p_checkin_wrap_' + id + '" style="display:none;grid-column:1"><label data-i18n="f_checkin">' + t('f_checkin') + '</label><input type="date" id="p_checkin_' + id + '" onchange="calcCheckout(' + id + ')" /></div>'
     + '<div class="form-group" id="p_checkout_wrap_' + id + '" style="display:none"><label data-i18n="f_checkout">' + t('f_checkout') + '</label><input type="date" id="p_checkout_' + id + '" /><div class="esid-hint" id="p_checkout_hint_' + id + '"></div></div>'
@@ -1427,7 +1501,7 @@ function addParticipantRow() {
     + '<div class="travel-fields" id="p_travelfields_' + id + '">'
     + '<div class="form-grid cols-3">'
     + '<div class="form-group"><label data-i18n="f_transport">' + t('f_transport') + '</label><select id="p_ams_bus_' + id + '" disabled><option value="Flugzeug" selected data-i18n="st_transport_only">' + t('st_transport_only') + '</option></select><div class="esid-hint" data-i18n="st_airport_hint">' + t('st_airport_hint') + '</div></div>'
-    + '<div class="form-group"><label data-i18n="f_airport_transfer">' + t('f_airport_transfer') + '</label><select id="p_airport_plus_' + id + '" disabled><option value="Nein" selected>No</option></select></div>'
+    + '<div class="form-group"><label data-i18n="f_airport_transfer">' + t('f_airport_transfer') + '</label><select id="p_airport_plus_' + id + '" disabled></select></div>'
     + '<div class="form-group"><label data-i18n="f_arrival_date">' + t('f_arrival_date') + '</label><input type="date" id="p_arrival_date_' + id + '" /></div>'
     + '<div class="form-group"><label data-i18n="f_arrival_time">' + t('f_arrival_time') + '</label><input type="time" id="p_arrival_time_' + id + '" oninput="updateParticipantAirportTransfer(' + id + ')" /></div>'
     + '<div class="form-group"><label data-i18n="f_flight_in_short">' + t('f_flight_in_short') + '</label><input type="text" id="p_flight_in_' + id + '" /></div>'
@@ -1458,8 +1532,73 @@ function addParticipantRow() {
   populateEventsSelect(id);
   refreshAllShareSelects();
   updateParticipantCountLabel();
+  updateParticipantAirportTransfer(id);
+  if (!suppressAutoShare) autoAssignToPendingRoom(id);
   renderGroupPaymentSummary();
   return id;
+}
+
+// Wurde bei einer bereits erfassten Person „Mit der nächsten Person, die ich hinzufüge"
+// gewählt, wird die neue Person direkt diesem Zimmer zugeordnet: gleiches Package (sofern
+// verfügbar), gleicher Zimmertyp, Hotel und Check-in/-out.
+function autoAssignToPendingRoom(newId) {
+  var anchor = null;
+  for (var i = 0; i < participantIds.length; i++) {
+    var pid = participantIds[i];
+    if (pid !== newId && shareNextFrom[pid]) { anchor = pid; break; }
+  }
+  if (!anchor) return;
+  pendingJoin[newId] = anchor;
+
+  var aPkg = (document.getElementById('p_package_' + anchor) || {}).value || '';
+  var pkgSel = document.getElementById('p_package_' + newId);
+  var hasPkg = aPkg && pkgSel && Array.prototype.some.call(pkgSel.options, function(o) { return o.value === aPkg; });
+  if (hasPkg) {
+    pkgSel.value = aPkg;
+    onPackageChange(newId); // blendet die Zimmerfelder ein → tryPendingJoin()
+  } else {
+    tryPendingJoin(newId);
+  }
+  toast(t('toast_auto_shared') + participantLabel(anchor));
+}
+
+// Führt eine vorgemerkte Zuordnung aus, sobald bei der Person die Zimmerfelder sichtbar sind
+// und beim Anker ein teilbarer Zimmertyp gewählt ist.
+function tryPendingJoin(id) {
+  var anchor = pendingJoin[id];
+  if (!anchor) return;
+  if (participantIds.indexOf(anchor) === -1 || participantIds.indexOf(anchor) > participantIds.indexOf(id)) { delete pendingJoin[id]; return; }
+  var roomWrap = document.getElementById('p_roomtype_wrap_' + id);
+  if (!roomWrap || roomWrap.style.display === 'none') return; // warten, bis ein Package mit Nächten gewählt ist
+  var aRtEl = document.getElementById('p_roomtype_' + anchor);
+  var aRt = roomShareGroups[anchor] ? roomShareGroups[anchor].roomType : (aRtEl ? aRtEl.value : '');
+  if (!aRt) return; // Anker hat noch keinen Zimmertyp → später erneut
+  if (aRt === 'Einzelzimmer') { delete pendingJoin[id]; return; }
+  var members = roomShareGroups[anchor] ? roomShareGroups[anchor].members : [anchor];
+  if (members.length >= (ROOM_MAX[aRt] || 1)) { delete pendingJoin[id]; return; }
+
+  var rtSel = document.getElementById('p_roomtype_' + id);
+  if (rtSel) {
+    if (!Array.prototype.some.call(rtSel.options, function(o) { return o.value === aRt; })) {
+      var opt = document.createElement('option'); opt.value = aRt;
+      opt.textContent = (ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en)[aRt] || aRt;
+      rtSel.appendChild(opt);
+    }
+    rtSel.value = aRt;
+  }
+  updateShareRoomVisibility(id);
+  refreshAllShareSelects();
+  var sel = document.getElementById('p_shareroom_' + id);
+  if (sel) {
+    sel.value = String(anchor);
+    if (sel.value === String(anchor)) onShareRoomChange(id);
+  }
+}
+
+function retryPendingFor(anchor) {
+  Object.keys(pendingJoin).forEach(function(m) {
+    if (pendingJoin[m] === anchor) tryPendingJoin(parseInt(m, 10));
+  });
 }
 
 function populateGenderSelect(id) {
@@ -1476,6 +1615,8 @@ function populateGenderSelect(id) {
 function removeParticipantRow(id) {
   clearShareAssignment(id);
   releaseAsAnchor(id);
+  delete pendingJoin[id];
+  Object.keys(pendingJoin).forEach(function(m) { if (pendingJoin[m] === id) delete pendingJoin[m]; });
   delete ageAutoFilledFlag[id];
   var el = document.getElementById('p_card_' + id);
   if (el) el.remove();
@@ -1635,6 +1776,7 @@ function onPackageChange(id) {
   updateRoomFieldsVisibility(id);
   applyPackageRoomType(id);
   calcCheckout(id);
+  updateParticipantAirportTransfer(id);
   updateAccessCodeVisibility();
   renderGroupPaymentSummary();
 }
@@ -1744,8 +1886,12 @@ function updateRoomFieldsVisibility(id) {
     if (elx) elx.style.display = show ? '' : 'none';
   });
   if (!show) {
+    // Zimmerzuordnung nicht verwerfen, nur vormerken: z.B. wird das Package beim Rollen-
+    // wechsel (Erwachsener → Spieler) kurz geleert. Sobald wieder ein Package mit Nächten
+    // gewählt ist, greift die Zuordnung automatisch wieder.
+    if (roomShareOf[id]) pendingJoin[id] = roomShareOf[id];
     clearShareAssignment(id);
-    releaseAsAnchor(id);
+    releaseAsAnchor(id, true);
     var rtSel = document.getElementById('p_roomtype_' + id); if (rtSel) { rtSel.value = ''; rtSel.disabled = false; }
     var hoSel = document.getElementById('p_hotel_' + id); if (hoSel) hoSel.value = '';
     var ciEl = document.getElementById('p_checkin_' + id); if (ciEl) ciEl.value = '';
@@ -1756,6 +1902,8 @@ function updateRoomFieldsVisibility(id) {
   if (!show) {
     refreshAllShareSelects();
     loadRoomAvailability();
+  } else {
+    tryPendingJoin(id);
   }
 }
 
@@ -1786,6 +1934,8 @@ function calcCheckout(id) {
   var pkgCode = document.getElementById('p_package_' + id).value;
   var checkinVal = checkinEl ? checkinEl.value : '';
   if (!hintEl) return;
+  // Zimmerpartner übernehmen die Daten des Ankers — nicht mit eigenem Package neu berechnen
+  if (roomShareOf[id]) { hintEl.textContent = t('hint_synced'); return; }
   if (!checkinVal || !pkgCode) { hintEl.textContent = ''; return; }
   var pkg = packagesCache.find(function(p) { return p.code === pkgCode; });
   var nights = pkg ? parseInt(pkg.nights, 10) : NaN;
@@ -1830,6 +1980,7 @@ function onRoomTypeChange(id) {
   }
   updateShareRoomVisibility(id);
   refreshAllShareSelects();
+  retryPendingFor(id);
   loadRoomAvailability();
 }
 
@@ -1848,11 +1999,15 @@ function clearShareAssignment(id) {
   var hintEl = document.getElementById('p_checkout_hint_' + id); if (hintEl) hintEl.textContent = '';
 }
 
-function releaseAsAnchor(id) {
-  // Called when the anchor participant itself is removed; frees up their members
+function releaseAsAnchor(id, keepPending) {
+  // Called when the anchor participant itself is removed; frees up their members.
+  // keepPending: Zuordnung der Mitglieder vormerken, damit sie zurückkommt, sobald der
+  // Anker wieder ein Zimmer hat (z.B. nach kurzem Package-Wechsel).
+  delete shareNextFrom[id];
   if (roomShareGroups[id]) {
     roomShareGroups[id].members.forEach(function(m) {
       if (m !== id) {
+        if (keepPending) pendingJoin[m] = id;
         delete roomShareOf[m];
         var msel = document.getElementById('p_roomtype_' + m);
         if (msel) msel.disabled = false;
@@ -1867,8 +2022,17 @@ function releaseAsAnchor(id) {
 }
 
 function onShareRoomChange(id) {
-  clearShareAssignment(id);
   var val = document.getElementById('p_shareroom_' + id).value;
+  delete pendingJoin[id]; // aktive Auswahl ersetzt eine vorgemerkte Zuordnung
+  if (val === '__next__') {
+    clearShareAssignment(id);
+    shareNextFrom[id] = true;
+    refreshAllShareSelects();
+    loadRoomAvailability();
+    return;
+  }
+  delete shareNextFrom[id];
+  clearShareAssignment(id);
   if (val) {
     var anchor = parseInt(val, 10);
     var anchorRoomType = document.getElementById('p_roomtype_' + anchor).value;
@@ -1916,25 +2080,35 @@ function refreshAllShareSelects() {
   participantIds.forEach(function(id, idx) {
     var sel = document.getElementById('p_shareroom_' + id);
     if (!sel) return;
+    var hintEl = document.getElementById('p_share_hint_' + id);
 
-    // Participant #1 has no one to choose from — this field only ever gets filled
-    // automatically once someone else picks them as a roommate. Lock it and sync it.
-    if (idx === 0) {
-      sel.disabled = true;
-      var grp = roomShareGroups[id];
-      if (grp && grp.members.length > 1) {
-        var others = grp.members.filter(function(m) { return m !== id; }).map(function(m) { return participantLabel(m); });
-        sel.innerHTML = '<option value="" selected>' + t('hint_sharing_with') + others.join(', ') + '</option>';
-      } else {
-        sel.innerHTML = '<option value="" selected>' + t('hint_p1_placeholder') + '</option>';
-      }
-      return;
+    var ownRtEl = document.getElementById('p_roomtype_' + id);
+    var ownRt = ownRtEl ? ownRtEl.value : '';
+    var isMember = !!roomShareOf[id];
+    var ownGrp = roomShareGroups[id];
+    var isAnchorWithMembers = !!(ownGrp && ownGrp.members.length > 1);
+    var ownRoomFull = isAnchorWithMembers && ownGrp.members.length >= (ROOM_MAX[ownGrp.roomType || ownRt] || 1);
+    if (shareNextFrom[id] && (isMember || ownRoomFull || !ownRt || ownRt === 'Einzelzimmer')) delete shareNextFrom[id];
+
+    var roommates = getRoommateNames(id);
+    // Erste Option: wer bereits Anker eines geteilten Zimmers ist, sieht hier seine Mitbewohner
+    var firstLabel = isAnchorWithMembers ? (t('hint_sharing_with') + (roommates || []).join(', ')) : t('ph_not_sharing');
+    var nextOpt = (!isMember && ownRt && ownRt !== 'Einzelzimmer' && !ownRoomFull)
+      ? '<option value="__next__">' + t('opt_share_next') + '</option>' : '';
+
+    if (hintEl) {
+      var hintParts = [];
+      if (roommates && roommates.length) hintParts.push(t('hint_sharing_badge') + roommates.join(', '));
+      if (shareNextFrom[id]) hintParts.push(t('hint_share_next_pending'));
+      hintEl.innerHTML = hintParts.join('<br>');
     }
 
-    var currentVal = roomShareOf[id] ? String(roomShareOf[id]) : '';
+    var currentVal = roomShareOf[id] ? String(roomShareOf[id]) : (shareNextFrom[id] ? '__next__' : '');
     var candidates = [];
     var seenAnchors = {};
-    for (var i = 0; i < idx; i++) {
+    // Anker mit bereits zugeordneten Mitbewohnern können sich nicht selbst einem anderen
+    // Zimmer anschließen (sonst entstünden verschachtelte Gruppen).
+    for (var i = 0; i < (isAnchorWithMembers ? 0 : idx); i++) {
       var otherId = participantIds[i];
       var anchor = roomShareOf[otherId] || otherId;
       if (seenAnchors[anchor]) continue;
@@ -1948,7 +2122,7 @@ function refreshAllShareSelects() {
       candidates.push({ id: anchor, label: participantLabel(anchor) + ' (' + (labels[rt] || rt) + ', ' + members.length + '/' + ROOM_MAX[rt] + ')' });
     }
     sel.disabled = false;
-    sel.innerHTML = '<option value="">' + t('ph_not_sharing') + '</option>' + candidates.map(function(c) {
+    sel.innerHTML = '<option value="">' + firstLabel + '</option>' + nextOpt + candidates.map(function(c) {
       return '<option value="' + c.id + '">' + c.label + '</option>';
     }).join('');
     sel.value = currentVal;
@@ -1958,6 +2132,7 @@ function refreshAllShareSelects() {
 function toggleIndividualTravel(id) {
   var fields = document.getElementById('p_travelfields_' + id);
   fields.classList.toggle('open');
+  updateParticipantAirportTransfer(id);
 }
 
 function toggleIndividualEmergency(id) {
@@ -2218,7 +2393,7 @@ async function submitGroupRegistration() {
   var useSameTravel = document.getElementById('g_sameTravel').checked;
   var groupTravel = {
     ams_bus: v('g_ams_bus') || null,
-    airport_plus: v('g_airport_plus') || null,
+    airport_plus: computeAirportTransfer(groupTravelValues(), null),
     arrival_date: v('g_arrival_date') || null,
     arrival_time: v('g_arrival_time') || null,
     flight_in: v('g_flight_in') || null,
@@ -2353,7 +2528,9 @@ async function submitGroupRegistration() {
     }
 
     var roomType = document.getElementById('p_roomtype_' + id).value || null;
-    if (roomType) requestedRoomCounts[roomType] = (requestedRoomCounts[roomType] || 0) + 1;
+    // Gezählt werden ZIMMER, nicht Personen: Zimmerpartner (roomShareOf) belegen kein eigenes
+    // Zimmer, ein Doppelzimmer-Paar zählt also als 1 Zimmer.
+    if (roomType && !roomShareOf[id]) requestedRoomCounts[roomType] = (requestedRoomCounts[roomType] || 0) + 1;
 
     var individualOpen = document.getElementById('p_travelfields_' + id).classList.contains('open');
     var travel = (!useSameTravel || individualOpen) ? {
@@ -2430,7 +2607,9 @@ async function submitGroupRegistration() {
         var _pk = packagesCache.find(function (x) { return x.code === pPackage; });
         return (_pk && _pk.meal_included === 'Ja') ? 'Ja' : 'Nein';
       })(),
-      ams_bus: travel.ams_bus, airport_plus: travel.airport_plus,
+      ams_bus: travel.ams_bus || 'Flugzeug',
+      // Immer aus den endgültigen Reisedaten + Package berechnen (nicht aus dem Anzeige-Feld)
+      airport_plus: computeAirportTransfer(travel, packageIncludesTransport(pPackage)),
       arrival_date: travel.arrival_date, arrival_time: travel.arrival_time, flight_in: travel.flight_in,
       departure_date: travel.departure_date, departure_time: travel.departure_time, flight_out: travel.flight_out,
       emergency_name: v('p_emergency_name_' + id) || null,
@@ -2472,6 +2651,29 @@ async function submitGroupRegistration() {
   }
   errBox.style.display = 'none';
 
+  // Hinweis (kein Blocker): geteiltes Zimmer gebucht, aber kein Zimmerpartner in der Gruppe
+  var lonelyShared = participantIds.filter(function(pid) {
+    var wrap = document.getElementById('p_shareroom_wrap_' + pid);
+    if (!wrap || wrap.style.display === 'none') return false;
+    var rt = (document.getElementById('p_roomtype_' + pid) || {}).value;
+    if (!rt || rt === 'Einzelzimmer') return false;
+    return !roomShareOf[pid] && !(roomShareGroups[pid] && roomShareGroups[pid].members.length > 1);
+  });
+  if (lonelyShared.length) {
+    var lonelyLabels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
+    var lonelyMsg = t('warn_room_no_partner_intro') + '\n\n'
+      + lonelyShared.map(function(pid) {
+          var rt = document.getElementById('p_roomtype_' + pid).value;
+          return '• ' + participantLabel(pid) + ' (' + (lonelyLabels[rt] || rt) + ')';
+        }).join('\n')
+      + '\n\n' + t('warn_room_no_partner_q');
+    if (!window.confirm(lonelyMsg)) {
+      var firstWrap = document.getElementById('p_shareroom_wrap_' + lonelyShared[0]);
+      if (firstWrap) firstWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+  }
+
   var btn = document.getElementById('submitBtn');
   btn.disabled = true; btn.textContent = t('submitting');
 
@@ -2481,7 +2683,7 @@ async function submitGroupRegistration() {
   var typeLabels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
   Object.keys(requestedRoomCounts).forEach(function(type) {
     var perRoom = ROOM_MAX[type] || 1;
-    var neededRooms = Math.ceil(requestedRoomCounts[type] / perRoom);
+    var neededRooms = requestedRoomCounts[type]; // bereits in Zimmern gezählt
     if (neededRooms > roomFree(type)) {
       capacityErrors.push((typeLabels[type] || type) + ': ' + t('err_only_free') + ' ' + roomFree(type) + ' ' + t('err_requested_in_group') + ' ' + neededRooms + ' ' + t('err_requested_suffix'));
     }
@@ -2644,6 +2846,6 @@ async function submitGroupRegistration() {
 
 init();
 </script>
-<div id="appVersion" title="Version 1.0.315 · Commit d30b4e3 · 06.12.2026 06:31" style="text-align:center;font-size:11px;color:#999;padding:16px 0 24px"><!--APP_VERSION-->v1.0.315 · 06.12.2026 06:31<!--/APP_VERSION--></div>
+<div id="appVersion" title="Version 1.0.313" style="text-align:center;font-size:11px;color:#999;padding:16px 0 24px"><!--APP_VERSION-->v1.0.313 · 06.12.2026<!--/APP_VERSION--></div>
 </body>
 </html>
