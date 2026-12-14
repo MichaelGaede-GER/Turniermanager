@@ -49,6 +49,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .nav-dir.out{background:var(--green-bg);color:var(--green)}
 .nav-item svg{width:16px;height:16px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav-cnt{margin-left:auto;font-size:10px;background:var(--red-bg);color:var(--red);border-radius:10px;padding:1px 6px;font-weight:600}
+.nav-cnt + .nav-cnt{margin-left:4px}
+.nav-cnt.amber{background:#ef9f27;color:#fff}
+.nav-item.has-pending{background:rgba(239,159,39,.16);color:#ef9f27;font-weight:600}
+.nav-item.has-pending svg{stroke:#ef9f27}
+#pendingBanner{display:none;align-items:center;gap:10px;margin:12px 24px 0;padding:10px 14px;border:1px solid #ef9f27;background:rgba(239,159,39,.14);color:#ef9f27;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer}
+.wd-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:-4px 0 16px}
+.wd-tab{background:none;border:none;border-bottom:2px solid transparent;padding:8px 14px;font-size:13px;color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:6px}
+.wd-tab.active{border-bottom-color:var(--blue);color:var(--text);font-weight:600}
+.wd-tab .nav-cnt{margin-left:0}
 .sidebar-bottom{margin-top:auto;padding:10px 8px;border-top:1px solid var(--border)}
 
 /* MAIN */
@@ -347,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.317 · Commit 02f3c23 · 14.12.2026 10:59"><!--APP_VERSION-->v1.0.317 · 14.12.2026 10:59<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -357,6 +366,10 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
     <div class="nav-item" onclick="nav('participants')">
       <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span data-i18n="nav_participants">Teilnehmer</span>
       <span class="nav-cnt" id="cntParticipants">0</span>
+    </div>
+    <div class="nav-item" id="navRegistrations" onclick="nav('registrations')">
+      <svg viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span>Online-Anmeldungen</span>
+      <span class="nav-cnt amber" id="cntPending" style="display:none">0</span>
     </div>
     <div class="nav-item" onclick="nav('entry')">
       <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg><span data-i18n="nav_entry">Neu erfassen</span>
@@ -415,15 +428,11 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <span class="nav-cnt" id="cntMahnlog" style="display:none">!</span>
     </div>
     <div class="nav-item" onclick="nav('withdrawals')">
-      <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="13"/><line x1="23" y1="8" x2="18" y2="13"/></svg><span data-i18n="nav_withdrawals">Absagen</span>
-      <span class="nav-cnt" id="cntWithdrawals" style="display:none">!</span>
-    </div>
-    <div class="nav-item" onclick="nav('tournamentwithdrawals')">
-      <svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg><span>🏳️ Turnier-Abmeldungen</span>
-      <span class="nav-cnt" id="cntTournamentWithdrawals" style="display:none">!</span>
+      <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="13"/><line x1="23" y1="8" x2="18" y2="13"/></svg><span data-i18n="nav_withdrawals">Abmeldungen</span>
+      <span class="nav-cnt" id="cntWithdrawals" style="display:none" title="Absagen ohne gesendete E-Mail">!</span>
+      <span class="nav-cnt" id="cntTournamentWithdrawals" style="display:none" title="Turnier-Abmeldungen ohne zugeordneten Teilnehmer">!</span>
     </div>
     <div class="nav-item" onclick="nav('waitlist')">
-      <span id="cntPending" style="display:none;background:var(--amber,#ef9f27);color:#fff;border-radius:10px;font-size:10px;padding:1px 6px;margin-right:4px;float:right">!</span>
       <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 11l-4 4-2-2"/></svg><span data-i18n="nav_waitlist">Warteliste</span>
       <span class="nav-cnt" id="cntWaitlist" style="display:none">0</span>
     </div>
@@ -478,6 +487,10 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <button class="btn" onclick="toggleLanguage()" id="langBtn" title="Deutsch / English" style="font-size:18px;padding:4px 8px;border:none;background:none;cursor:pointer">🇩🇪</button>
       <span style="font-size:12px;color:var(--text2)" id="topbarUser"></span>
       <button class="btn" onclick="doLogout()" title="Abmelden" style="font-size:16px;padding:4px 8px;border:none;background:none;cursor:pointer">🚪</button>
+    </div>
+    <div id="pendingBanner" onclick="nav('registrations')">
+      <span style="font-size:16px">🔔</span><span id="pendingBannerText" style="flex:1"></span>
+      <button class="btn" style="font-size:11px;padding:4px 10px;border-color:#ef9f27;color:#ef9f27">Ansehen</button>
     </div>
     <div class="content">
 
@@ -1806,9 +1819,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 
       <!-- TURNIER-ABMELDUNGEN (aus dem öffentlichen Abmeldeformular) -->
       <div class="page" id="page-tournamentwithdrawals">
-        <div class="page-header"><h2>🏳️ Turnier-Abmeldungen</h2>
+        <div class="page-header"><h2>Abmeldungen</h2>
           <button class="btn" onclick="loadTournamentWithdrawals()">🔄 Aktualisieren</button>
           <button class="btn" onclick="copyWithdrawalFormLink()">🔗 Link zum Abmeldeformular kopieren</button>
+        </div>
+        <div class="wd-tabs">
+          <button class="wd-tab" onclick="nav('withdrawals')">Vor dem Turnier <span class="nav-cnt wdTabCntPre" style="display:none"></span></button>
+          <button class="wd-tab active" onclick="nav('tournamentwithdrawals')">Während des Turniers <span class="nav-cnt wdTabCntDuring" style="display:none"></span></button>
         </div>
         <p style="font-size:13px;color:var(--text2);margin:-8px 0 16px">
           Hier laufen alle Meldungen ein, die Spieler über das öffentliche Abmeldeformular während des Turniers
@@ -1920,9 +1937,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 
       <!-- ABSAGEN -->
       <div class="page" id="page-withdrawals">
-        <div class="page-header"><h2>Absagen & Withdrawals</h2>
+        <div class="page-header"><h2>Abmeldungen</h2>
           <button class="btn" onclick="applyWithdrawPolicyStatus()" title="Setzt bei allen Abmeldungen den Zahlungsstatus gemäß Erstattungsregelung (Kostenlos / Rückerstattung / Bezahlt / Ausstehend)">💶 Zahlungsstatus nach Policy setzen</button>
           <button class="btn" onclick="exportWithdrawPDF()">PDF Withdrawals</button>
+        </div>
+        <div class="wd-tabs">
+          <button class="wd-tab active" onclick="nav('withdrawals')">Vor dem Turnier <span class="nav-cnt wdTabCntPre" style="display:none"></span></button>
+          <button class="wd-tab" onclick="nav('tournamentwithdrawals')">Während des Turniers <span class="nav-cnt wdTabCntDuring" style="display:none"></span></button>
         </div>
 
         <div class="stats-grid">
@@ -3263,12 +3284,11 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
         </div>
       </div>
 
-      <!-- WARTELISTE -->
-      <div class="page" id="page-waitlist">
-        <div class="page-header"><h2>Warteliste</h2><span class="desc" id="waitlistCount">–</span>
-          <button class="btn" style="font-size:11px;padding:4px 8px" onclick="exportWaitlistPDF()">PDF exportieren</button>
+      <!-- ONLINE-ANMELDUNGEN (Posteingang aus dem Registrierungsformular) -->
+      <div class="page" id="page-registrations">
+        <div class="page-header"><h2>Online-Anmeldungen</h2>
+          <span class="desc">Neue Anmeldungen aus dem Online-Formular – bestätigen, bearbeiten oder ablehnen</span>
         </div>
-
         <!-- NEUE REGISTRIERUNGEN (PENDING) -->
         <div class="card" style="margin-bottom:16px;border:2px solid var(--amber,#ef9f27)">
           <div class="card-header" style="background:linear-gradient(135deg,#fff8e1,#fff3cd);display:flex;align-items:center;gap:10px">
@@ -3283,6 +3303,14 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
             <thead><tr><th>Name</th><th>Land</th><th>Event</th><th>Package</th><th>Mobil</th><th>E-Mail</th><th>Registriert am</th><th>Aktionen</th></tr></thead>
             <tbody id="pendingTable"><tr><td colspan="8" class="loading">Lade…</td></tr></tbody>
           </table></div>
+        </div>
+
+      </div>
+
+      <!-- WARTELISTE -->
+      <div class="page" id="page-waitlist">
+        <div class="page-header"><h2>Warteliste</h2><span class="desc" id="waitlistCount">–</span>
+          <button class="btn" style="font-size:11px;padding:4px 8px" onclick="exportWaitlistPDF()">PDF exportieren</button>
         </div>
 
         <!-- WARTELISTE -->
@@ -4926,6 +4954,7 @@ async function initApp() {
   updateMealOptionSelects();
   refreshTournamentWithdrawalBadge().catch(function(){});
   subscribeTournamentWithdrawalNotifications();
+  startNavCountsPolling();
 }
 
 async function checkTables() {
@@ -6187,9 +6216,11 @@ function nav(page) {
   const el = document.getElementById('page-' + page);
   if (el) el.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(i => { if (i.getAttribute('onclick') && i.getAttribute('onclick').includes("'"+page+"'")) i.classList.add('active'); });
-  const titles = {dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Absagen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import',tpexport:'TP-Export'};
+  if (page === 'tournamentwithdrawals') document.querySelectorAll('.nav-item').forEach(i => { if ((i.getAttribute('onclick')||'').includes("'withdrawals'")) i.classList.add('active'); });
+  const titles = {registrations:'Online-Anmeldungen',tournamentwithdrawals:'Abmeldungen',dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Abmeldungen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import',tpexport:'TP-Export'};
   document.getElementById('topbarTitle').textContent = titles[page] || page;
   currentPage = page;
+  updatePendingBanner();
   if (page === 'dashboard') {
     Promise.all([loadAgeClasses(), loadPersonRoles()]).then(function(){ loadDashboard(); }).catch(function(){ loadDashboard(); });
   }
@@ -6221,6 +6252,7 @@ function nav(page) {
   else if (page === 'marketing') loadMarketing();
   else if (page === 'idcard') { loadIdCards(); }
   else if (page === 'waitlist') loadWaitlist();
+  else if (page === 'registrations') loadWaitlist();
   else if (page === 'import') initImportPage();
   else if (page === 'tpimport') initTpImportPage();
   else if (page === 'tpexport') initTpExportPage();
@@ -6293,8 +6325,7 @@ async function loadDashboard() {
   if (pkgSubEl) pkgSubEl.textContent = pkgCount + ' Teilnehmer mit Package';
   // statPending removed - pending count shown in statOutstandingSub
   document.getElementById('statWithdraw').textContent = withdrawn.length;
-  document.getElementById('cntWithdrawals').style.display = withdrawn.length > 0 ? 'inline-block' : 'none';
-  document.getElementById('cntWithdrawals').textContent = withdrawn.length;
+  setWithdrawalTodoCount(withdrawn.filter(function(p){ return p.withdraw_email_sent !== 'Ja'; }).length);
 
   // Count rooms by unique room_number per type
   var withHotel = active.filter(function(p){ return p.room_type && p.room_type !== 'Warteliste'; });
@@ -7270,9 +7301,7 @@ async function loadParticipants() {
     if (curPkg) pkgSel.value = curPkg;
   }
   // Update pending count badge
-  var pendingCount = rows.filter(function(p){ return p.payment_status === 'Pending'; }).length;
-  var cntPend = document.getElementById('cntPending');
-  if (cntPend) { cntPend.textContent = pendingCount; cntPend.style.display = pendingCount > 0 ? 'inline-block' : 'none'; }
+  refreshPendingBadge().catch(function(){});
   document.getElementById('cntParticipants').textContent = rows.length;
 
   // Stichtag für die Altersberechnung = letzter Turniertag (date_to) des jeweiligen Events.
@@ -9120,6 +9149,79 @@ async function loadRefereePenaltyStats() {
   }).join('');
 }
 
+// ONLINE-ANMELDUNGEN: Zähler, Hinweisleiste und automatisches Nachladen
+var _lastPendingCount = null;
+var _pendingCountNow = 0;
+var _navCountsTimer = null;
+
+async function refreshPendingBadge() {
+  var q = db.from('participants').select('id', { count: 'exact', head: true }).eq('payment_status', 'Pending');
+  if (currentEventId) q = q.eq('event_id', currentEventId);
+  var r = await q;
+  if (r.error) return;
+  setPendingCount(r.count || 0, false);
+}
+
+// fromList = true: Aufruf aus loadWaitlist() selbst (kein erneutes Laden, kein Ton)
+function setPendingCount(n, fromList) {
+  var isNew = _lastPendingCount !== null && n > _lastPendingCount;
+  _lastPendingCount = n;
+  _pendingCountNow = n;
+  if (isNew && !fromList) {
+    playNotifySound();
+    toast('🔔 Neue Online-Anmeldung eingegangen');
+    if (currentPage === 'registrations' || currentPage === 'waitlist') loadWaitlist().catch(function(){});
+  }
+  var cnt = document.getElementById('cntPending');
+  if (cnt) { cnt.textContent = n; cnt.style.display = n > 0 ? 'inline-block' : 'none'; }
+  var item = document.getElementById('navRegistrations');
+  if (item) item.classList.toggle('has-pending', n > 0);
+  var badge = document.getElementById('pendingBadge');
+  if (badge) { badge.textContent = n; badge.style.background = n > 0 ? 'var(--amber,#ef9f27)' : 'var(--text3)'; }
+  updatePendingBanner();
+}
+
+function updatePendingBanner() {
+  var b = document.getElementById('pendingBanner');
+  if (!b) return;
+  var n = _pendingCountNow;
+  var show = n > 0 && currentPage !== 'registrations' && canAccess('registrations') !== 'hidden';
+  b.style.display = show ? 'flex' : 'none';
+  var t = document.getElementById('pendingBannerText');
+  if (t) t.textContent = n === 1 ? '1 neue Online-Anmeldung wartet auf Bestätigung' : n + ' neue Online-Anmeldungen warten auf Bestätigung';
+}
+
+function setWithdrawalTodoCount(n) {
+  var cnt = document.getElementById('cntWithdrawals');
+  if (cnt) { cnt.textContent = n; cnt.style.display = n > 0 ? 'inline-block' : 'none'; }
+  setTabCount('wdTabCntPre', n);
+}
+
+async function refreshWithdrawalTodoBadge() {
+  var q = db.from('participants').select('id', { count: 'exact', head: true }).eq('withdraw', 'Ja').or('withdraw_email_sent.is.null,withdraw_email_sent.neq.Ja');
+  if (currentEventId) q = q.eq('event_id', currentEventId);
+  var r = await q;
+  if (r.error) return;
+  setWithdrawalTodoCount(r.count || 0);
+}
+
+function setTabCount(cls, n) {
+  document.querySelectorAll('.' + cls).forEach(function(el) { el.textContent = n; el.style.display = n > 0 ? 'inline-block' : 'none'; });
+}
+
+function refreshNavCounts() {
+  refreshPendingBadge().catch(function(){});
+  refreshTournamentWithdrawalBadge().catch(function(){});
+  refreshWithdrawalTodoBadge().catch(function(){});
+}
+
+// Alle 60 Sekunden nachladen – kein Klick auf "Aktualisieren" nötig
+function startNavCountsPolling() {
+  refreshNavCounts();
+  if (_navCountsTimer) return;
+  _navCountsTimer = setInterval(refreshNavCounts, 60000);
+}
+
 // TURNIER-ABMELDUNGEN (aus dem öffentlichen withdrawal-form.html)
 
 // Aktualisiert den Zähler im Nav-Menü sofort beim App-Start bzw. nach jedem Ereignis —
@@ -9132,6 +9234,7 @@ async function refreshTournamentWithdrawalBadge() {
   var r = await q;
   var unresolved = r.count || 0;
   if (unresolved) { cnt.style.display = 'inline-block'; cnt.textContent = unresolved; } else { cnt.style.display = 'none'; }
+  setTabCount('wdTabCntDuring', unresolved);
 }
 
 var _twNotifyChannel = null;
@@ -9190,6 +9293,7 @@ async function loadTournamentWithdrawals() {
   if (cnt) {
     var unresolved = rows.filter(function(row) { return !row.participant_id; }).length;
     if (unresolved) { cnt.style.display = 'inline-block'; cnt.textContent = unresolved; } else cnt.style.display = 'none';
+    setTabCount('wdTabCntDuring', unresolved);
   }
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">Noch keine Abmeldungen eingegangen</td></tr>'; return; }
   tb.innerHTML = rows.map(function(row) {
@@ -10694,6 +10798,7 @@ async function loadWithdrawals() {
   if (currentEventId) q = q.eq('event_id', currentEventId);
   const { data } = await q;
   const all = data||[];
+  setWithdrawalTodoCount(all.filter(function(p){ return p.withdraw_email_sent !== 'Ja'; }).length);
 
   // --- Statistics: refund-tier breakdown + per-country breakdown ---
   function refundTierOf(p) {
@@ -11494,7 +11599,7 @@ var I18N = {
     nav_shuttle: 'Shuttle',
     nav_payments: 'Zahlungen',
     nav_mahnlog: 'Mahnungs-Log',
-    nav_withdrawals: 'Absagen',
+    nav_withdrawals: 'Abmeldungen',
     nav_waitlist: 'Warteliste',
     nav_section_marketing: 'Marketing',
     nav_marketing: 'Verteiler',
@@ -12035,7 +12140,8 @@ async function setActiveEvent(id, name) {
   updateActiveEventDisplay(); updateSidebarEventLogo();
   recomputeEventRole(); applyPermissions();
   if (currentPage === 'refereepenalty') restoreRefereePenaltyFolder().catch(function(){});
-  refreshTournamentWithdrawalBadge().catch(function(){});
+  _lastPendingCount = null;
+  refreshNavCounts();
   loadWithdrawPolicy().catch(function(){});
   loadTournamentLinks().catch(function(){});
   loadAgeClasses().catch(function(){});
@@ -12128,15 +12234,14 @@ async function loadWaitlist() {
     }).join('') : '<tr><td colspan="8" class="empty" style="color:var(--green)">✅ Keine ausstehenden Registrierungen</td></tr>';
   }
 
-  // Update sidebar badge
-  var cntPend = document.getElementById('cntPending');
-  if (cntPend) { cntPend.textContent = pending.length; cntPend.style.display = pending.length > 0 ? 'inline-block' : 'none'; }
+  // Update sidebar badge + Hinweisleiste
+  setPendingCount(pending.length, true);
 
   // Load waitlist
   var q=db.from('participants').select('*').eq('room_type','Warteliste').order('created_at');
   if(currentEventId) q=q.eq('event_id',currentEventId);
   var r=await q; var all=r.data||[];
-  var ce=document.getElementById('waitlistCount'); if(ce) ce.textContent=(pending.length ? pending.length+' neu · ' : '')+(all.length)+' Warteliste';
+  var ce=document.getElementById('waitlistCount'); if(ce) ce.textContent=(all.length)+' Warteliste';
   var tb=document.getElementById('waitlistTable'); if(!tb) return;
   tb.innerHTML=all.length?all.map(function(p){
     var ablehnenBtn = '<button class="btn danger" style="font-size:11px;padding:3px 6px" onclick="rejectWaitlist(\'' + p.id + '\',\'' + (p.lastname+', '+p.firstname).replace(/'/g,"\\'\\'") + '\')">' + '❌ Ablehnen</button>';
@@ -20621,6 +20726,7 @@ function recomputeEventRole() {
 
 function canAccess(page) {
   if (page === 'tpimport' || page === 'tpexport') page = 'import';
+  if (page === 'registrations') page = 'waitlist';
   if (noEventAccess) return 'hidden';
   if (!currentUserRole || currentUserRole === 'Admin') return 'write';
   var roleObj = (userRolesCache || []).find(function(r) { return r.name === currentUserRole; });
@@ -20667,7 +20773,7 @@ function navWithPermissions(page) {
 var PAGE_LABELS = {
   dashboard:'Dashboard', participants:'Teilnehmer', entry:'Erfassung',
   packages:'Packages', hotel:'Hotelbelegung', payments:'Zahlungen',
-  mahnlog:'Zahlungslog', withdrawals:'Absagen', reports:'Berichte',
+  mahnlog:'Zahlungslog', withdrawals:'Abmeldungen', reports:'Berichte',
   airport:'Airport', persons:'Personendatenbank', import:'Import',
   events:'Events', settings:'Einstellungen', marketing:'Marketing',
   idcard:'ID Cards', waitlist:'Warteliste', users:'Benutzer', backup:'Backup',
