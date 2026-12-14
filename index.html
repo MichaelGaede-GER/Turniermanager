@@ -42,6 +42,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .nav-item{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:6px;margin:1px 8px;cursor:pointer;font-size:13px;color:var(--text2);transition:background .12s,color .12s}
 .nav-item:hover{background:var(--bg2);color:var(--text)}
 .nav-item.active{background:var(--blue-bg);color:var(--blue);font-weight:500}
+.nav-item.nav-sub{position:relative;margin-left:30px;padding-left:12px;font-size:12.5px}
+.nav-item.nav-sub::before{content:"";position:absolute;left:-12px;top:-2px;bottom:50%;width:10px;border-left:1px solid var(--border2);border-bottom:1px solid var(--border2);border-bottom-left-radius:4px}
+.nav-dir{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.05em;padding:1px 5px;border-radius:8px}
+.nav-dir.in{background:var(--blue-bg);color:var(--blue)}
+.nav-dir.out{background:var(--green-bg);color:var(--green)}
 .nav-item svg{width:16px;height:16px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav-cnt{margin-left:auto;font-size:10px;background:var(--red-bg);color:var(--red);border-radius:10px;padding:1px 6px;font-weight:600}
 .sidebar-bottom{margin-top:auto;padding:10px 8px;border-top:1px solid var(--border)}
@@ -370,10 +375,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>🌍 Nationale Verbände</span>
     </div>
     <div class="nav-item" onclick="nav('import')">
-      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span data-i18n="nav_import">Import</span>
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span data-i18n="nav_import">Import / Export</span>
     </div>
-    <div class="nav-item" onclick="nav('tpimport')" style="padding-left:34px">
-      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg><span>TP-Import</span>
+    <div class="nav-item nav-sub" onclick="nav('tpimport')" title="Tournament Planner → Turniermanager">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>TP-Import</span><span class="nav-dir in">IN</span>
+    </div>
+    <div class="nav-item nav-sub" onclick="nav('tpexport')" title="Turniermanager → Tournament Planner">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>TP-Export</span><span class="nav-dir out">OUT</span>
     </div>
     <div class="nav-item" onclick="nav('hotel')">
       <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span data-i18n="nav_hotel">Hotelbelegung</span>
@@ -1444,6 +1452,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <select id="hotelFilterSelect" onchange="loadHotel()" style="font-size:12px;padding:5px 10px;border:1px solid var(--border2);border-radius:6px;background:var(--bg2);color:var(--text)">
               <option value="">Alle Hotels</option>
             </select>
+            <button class="btn" onclick="openAutoRoomAssign()" title="Zimmerpartner aus der Gruppenanmeldung gemeinsam in freie Zimmer legen (mit Vorschau)">🛏 Zimmer automatisch verteilen</button>
             <button class="btn" onclick="exportHotelPDF()">PDF herunterladen</button>
             <button class="btn primary" onclick="openHotelEmailModal()">✉ An Hotel senden</button>
           </div>
@@ -3229,14 +3238,22 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
           </table></div>
         </div>
 
-        <!-- TP-EXPORT -->
-        <div class="card" style="margin-top:16px">
-          <div class="card-header"><h3>📤 TP-Export</h3></div>
+      </div>
+
+      <!-- TP-EXPORT -->
+      <div class="page" id="page-tpexport">
+        <div class="page-header"><h2>TP-Export</h2><span class="desc">Player des aktiven Events als Excel für den Tournament Planner exportieren</span></div>
+        <div class="card">
+          <div class="card-header"><h3>📤 Player-Export für Tournament Planner</h3></div>
           <div class="card-body">
-            <p style="font-size:13px;color:var(--text2);margin-bottom:14px">
+            <p style="font-size:13px;color:var(--text2);margin-bottom:10px">
               Exportiert alle Teilnehmer mit der Rolle <strong>Player</strong> des aktiven Events als Excel-Datei –
               mit den Feldern: Member ID, Name, Firstname, Country, Mobile, Email, Gender, DOB und Event.
             </p>
+            <p style="font-size:12px;color:var(--text2);margin-bottom:14px;padding:8px 10px;border-left:3px solid var(--red,#e53935);background:var(--bg3);border-radius:4px">
+              ❌ Spieler im Block <strong>Withdraw / Abgesagt</strong> (bzw. online zurückgezogen) werden <strong>nicht</strong> exportiert.
+            </p>
+            <div id="tpExportSummary" style="margin-bottom:14px;font-size:12px;color:var(--text3)"></div>
             <button class="btn primary" onclick="exportTpPlayers()">
               <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;display:inline;vertical-align:-2px;margin-right:4px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Player-Export herunterladen (Excel)
@@ -6170,7 +6187,7 @@ function nav(page) {
   const el = document.getElementById('page-' + page);
   if (el) el.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(i => { if (i.getAttribute('onclick') && i.getAttribute('onclick').includes("'"+page+"'")) i.classList.add('active'); });
-  const titles = {dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Absagen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import'};
+  const titles = {dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Absagen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import',tpexport:'TP-Export'};
   document.getElementById('topbarTitle').textContent = titles[page] || page;
   currentPage = page;
   if (page === 'dashboard') {
@@ -6206,6 +6223,7 @@ function nav(page) {
   else if (page === 'waitlist') loadWaitlist();
   else if (page === 'import') initImportPage();
   else if (page === 'tpimport') initTpImportPage();
+  else if (page === 'tpexport') initTpExportPage();
   else if (page === 'broadcast') { populateBcFilterOptions(); loadBcTemplates(); loadBroadcastRecipients(); }
   else if (page === 'checkin') loadCheckin();
   else if (page === 'mealcheck') loadMealCheck();
@@ -6463,6 +6481,277 @@ function confirmRowAttr(p) {
     ? ' style="opacity:0.62;background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(158,158,158,0.10) 6px,rgba(158,158,158,0.10) 12px)"'
     : '';
 }
+// ============================================================
+// ZIMMERPARTNER (aus der Gruppenanmeldung)
+// Die Gruppenanmeldung speichert in participants.room_share_with die ID des "Ankers"
+// eines Zimmers (alle Mitbewohner zeigen auf ihn). Ältere Anmeldungen haben nur den
+// Memo-Eintrag "Teilt Zimmer mit: Vorname Nachname" – der wird innerhalb derselben
+// Gruppe (group_tp) über den Namen aufgelöst.
+// Es wird nur das Zimmer (Hotel, Zimmertyp, Zimmer-Nr.) übernommen – Check-in/Check-out
+// bleiben unangetastet; Abweichungen werden nur gemeldet (Package-Entscheidung beim Admin).
+// ============================================================
+var RP_MAX = { 'Einzelzimmer': 1, 'Doppelzimmer': 2, 'Dreibettzimmer': 3 };
+var roomPartnerMap = {};      // participantId -> [Partner-Datensätze]
+var roomPartnerData = [];     // zuletzt geladene Teilnehmer des Events (schlanke Felder)
+
+function rpIsOut(p) { return p.withdraw === 'Ja' || p.withdraw === true || p.confirm_status === 'withdrawn'; }
+function rpName(p) { return (p.lastname || '') + ', ' + (p.firstname || ''); }
+function rpDatesDiffer(a, b) { return (a.checkin || '') !== (b.checkin || '') || (a.checkout || '') !== (b.checkout || ''); }
+function rpDateStr(p) { return fmtDate(p.checkin) + ' – ' + fmtDate(p.checkout); }
+
+async function loadRoomPartnerData() {
+  var cols = 'id,lastname,firstname,group_tp,memo,withdraw,confirm_status,checkin,checkout,hotel,room_type,room_number,package';
+  var q = db.from('participants').select(cols + ',room_share_with');
+  if (currentEventId) q = q.eq('event_id', currentEventId);
+  var r = await q;
+  if (r.error) {
+    // Spalte room_share_with existiert evtl. noch nicht – dann nur Memo-Auswertung
+    var q2 = db.from('participants').select(cols);
+    if (currentEventId) q2 = q2.eq('event_id', currentEventId);
+    r = await q2;
+  }
+  roomPartnerData = r.data || [];
+  buildRoomPartnerMap(roomPartnerData);
+  return roomPartnerData;
+}
+
+function buildRoomPartnerMap(list) {
+  roomPartnerMap = {};
+  var byId = {}, parent = {};
+  list.forEach(function(p) { byId[p.id] = p; parent[p.id] = p.id; });
+  function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+  function union(a, b) { var ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; }
+  var linked = false;
+  list.forEach(function(p) {
+    if (p.room_share_with && byId[p.room_share_with] && p.room_share_with !== p.id) { union(p.id, p.room_share_with); linked = true; }
+  });
+  // Memo-Fallback (nur innerhalb derselben Gruppe)
+  var norm = function(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var byGroupName = {};
+  list.forEach(function(p) {
+    if (!p.group_tp) return;
+    byGroupName[p.group_tp + '|' + norm((p.firstname || '') + ' ' + (p.lastname || ''))] = p;
+    byGroupName[p.group_tp + '|' + norm((p.lastname || '') + ' ' + (p.firstname || ''))] = p;
+  });
+  var prefixes = ['teilt zimmer mit:', 'sharing room with:'];
+  list.forEach(function(p) {
+    if (!p.memo || !p.group_tp) return;
+    var memo = String(p.memo), low = memo.toLowerCase();
+    prefixes.forEach(function(pre) {
+      var at = low.indexOf(pre);
+      if (at < 0) return;
+      memo.slice(at + pre.length).split('|')[0].split(',').forEach(function(nm) {
+        var hit = byGroupName[p.group_tp + '|' + norm(nm)];
+        if (hit && hit.id !== p.id) union(p.id, hit.id);
+      });
+    });
+  });
+  var comps = {};
+  list.forEach(function(p) { var r = find(p.id); (comps[r] = comps[r] || []).push(p); });
+  Object.keys(comps).forEach(function(k) {
+    var c = comps[k];
+    if (c.length < 2) return;
+    c.forEach(function(p) { roomPartnerMap[p.id] = c.filter(function(o) { return o.id !== p.id; }); });
+  });
+}
+
+// Badge in der Teilnehmerliste: Zimmerpartner + Hinweise (anderes Zimmer / Daten abweichend)
+function roomPartnerBadgeHtml(p) {
+  var partners = roomPartnerMap[p.id];
+  if (!partners || !partners.length) return '';
+  var warn = [];
+  var names = partners.map(function(o) {
+    var out = rpIsOut(o);
+    if (!out && !rpIsOut(p)) {
+      if (rpDatesDiffer(p, o)) warn.push('Check-in/out abweichend: ' + rpName(o) + ' ' + rpDateStr(o) + ' (hier ' + rpDateStr(p) + ')');
+      if (p.room_number && o.room_number && (o.room_number !== p.room_number || (o.hotel || '') !== (p.hotel || ''))) warn.push(rpName(o) + ' ist in Zimmer ' + o.room_number);
+      if (p.room_number && !o.room_number) warn.push(rpName(o) + ' hat noch kein Zimmer');
+    }
+    return '<span data-id="' + o.id + '" onclick="editEntry(this.dataset.id)" style="cursor:pointer;text-decoration:underline' + (out ? ';text-decoration:line-through;opacity:.7' : '') + '" title="' + (out ? 'Abgesagt – ' : '') + 'Zimmerpartner öffnen">' + esc(rpName(o)) + '</span>';
+  }).join(', ');
+  var bg = warn.length ? '#ef9f27' : '#7e57c2';
+  return '<div style="margin-top:3px"><span title="' + esc(warn.length ? warn.join('\n') : 'Zimmerpartner aus der Gruppenanmeldung') + '" style="display:inline-block;background:' + bg
+    + ';color:#fff;border-radius:10px;font-size:9px;padding:1px 6px;font-weight:700;white-space:normal;line-height:1.5">'
+    + (warn.length ? '⚠ ' : '') + '🛏 Zimmer mit: ' + names + '</span></div>';
+}
+
+// Generisches Auswahl-Modal (Promise). items: [{id, label, sub, checked, warn}]
+function rpModal(title, introHtml, items, okLabel, cancelLabel, footHtml) {
+  return new Promise(function(resolve) {
+    var ov = document.createElement('div');
+    ov.className = 'modal-overlay open';
+    var rows = items.map(function(it, i) {
+      return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:13px">'
+        + (it.noCheck ? '<span style="width:16px"></span>' : '<input type="checkbox" data-i="' + i + '"' + (it.checked ? ' checked' : '') + ' style="margin-top:2px">')
+        + '<span style="flex:1"><strong>' + it.label + '</strong>' + (it.sub ? '<br><span style="font-size:12px;color:var(--text2)">' + it.sub + '</span>' : '')
+        + (it.warn ? '<br><span style="font-size:12px;color:#ef9f27">' + it.warn + '</span>' : '') + '</span></label>';
+    }).join('');
+    ov.innerHTML = '<div class="modal" style="width:720px"><h2 style="margin-bottom:6px">' + title + '</h2>'
+      + '<div style="font-size:13px;color:var(--text2);margin-bottom:14px">' + introHtml + '</div>'
+      + rows + (footHtml || '')
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">'
+      + '<button class="btn" data-act="cancel">' + (cancelLabel || 'Abbrechen') + '</button>'
+      + (okLabel ? '<button class="btn primary" data-act="ok">' + okLabel + '</button>' : '')
+      + '</div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function(e) {
+      var act = e.target && e.target.getAttribute && e.target.getAttribute('data-act');
+      if (!act) return;
+      var picked = [];
+      ov.querySelectorAll('input[type=checkbox][data-i]').forEach(function(cb) { if (cb.checked) picked.push(items[parseInt(cb.getAttribute('data-i'), 10)]); });
+      ov.remove();
+      resolve(act === 'ok' ? picked : null);
+    });
+  });
+}
+
+// Nach dem Speichern eines Teilnehmers mit Zimmer: Zimmerpartner mit ins Zimmer eintragen.
+async function handleRoomPartnersAfterSave(id, row) {
+  if (!id || !row || !row.room_number) return;
+  var list = await loadRoomPartnerData();
+  var partners = (roomPartnerMap[id] || []).filter(function(o) { return !rpIsOut(o); });
+  if (!partners.length) return;
+  if (!hotelRoomsCache.length) await loadHotelRooms();
+  var room = findHotelRoom(row.hotel, row.room_number);
+  var max = RP_MAX[(room && room.room_type) || row.room_type] || 0;
+  var partnerIds = partners.map(function(o) { return o.id; });
+  var others = list.filter(function(o) {
+    return !rpIsOut(o) && o.id !== id && partnerIds.indexOf(o.id) < 0
+      && o.room_number === row.room_number && (o.hotel || '') === (row.hotel || '');
+  }).length;
+  var free = max ? max - 1 - others : 99;
+
+  var items = [], dateWarn = [];
+  partners.forEach(function(o) {
+    var sameRoom = o.room_number === row.room_number && (o.hotel || '') === (row.hotel || '');
+    var dw = rpDatesDiffer(row, o) ? '⚠ Check-in/out weicht ab: ' + rpDateStr(o) + ' (zugewiesener Spieler: ' + rpDateStr(row) + ') – ggf. anderes Package wählen' : '';
+    if (dw) dateWarn.push(rpName(o));
+    if (sameRoom) { items.push({ id: o.id, p: o, label: esc(rpName(o)), sub: 'ist bereits in Zimmer ' + esc(row.room_number), warn: dw, noCheck: true }); return; }
+    var w = [];
+    if (o.room_number) w.push('hat bereits Zimmer ' + esc(o.room_number) + (o.hotel ? ' (' + esc(o.hotel) + ')' : '') + ' – würde verschoben');
+    if (dw) w.push(dw);
+    var fits = free > 0;
+    if (!fits) w.push('⛔ Zimmer ' + esc(row.room_number) + ' hat kein freies Bett mehr');
+    items.push({ id: o.id, p: o, label: esc(rpName(o)) + ' → Zimmer ' + esc(row.room_number), sub: esc((row.hotel || '') + ' · ' + (row.room_type || '')), warn: w.join('<br>'), checked: fits && !o.room_number });
+    if (fits) free--;
+  });
+  var todo = items.filter(function(it) { return !it.noCheck; });
+  if (!todo.length && !dateWarn.length) return;
+
+  var intro = todo.length
+    ? '<strong>' + esc(rpName(row)) + '</strong> teilt laut Gruppenanmeldung ein Zimmer mit folgenden Personen. Ausgewählte werden ebenfalls in Zimmer <strong>' + esc(row.room_number) + '</strong> eingetragen (nur Hotel, Zimmertyp, Zimmer-Nr. – Check-in/Check-out bleiben unverändert).'
+    : 'Hinweis zu den Zimmerpartnern von <strong>' + esc(rpName(row)) + '</strong>:';
+  var picked = await rpModal('🛏 Zimmerpartner', intro, items, todo.length ? 'Ausgewählte eintragen' : null, todo.length ? 'Nicht eintragen' : 'OK');
+  if (!picked || !picked.length) return;
+  var ok = 0, errs = [];
+  for (var i = 0; i < picked.length; i++) {
+    var u = await db.from('participants').update({ hotel: row.hotel || null, room_type: row.room_type || null, room_number: row.room_number, updated_at: new Date().toISOString() }).eq('id', picked[i].id);
+    if (u.error) errs.push(rpName(picked[i].p) + ': ' + u.error.message); else ok++;
+  }
+  if (errs.length) alert('Fehler beim Eintragen:\n' + errs.join('\n'));
+  if (ok) toast('🛏 ' + ok + ' Zimmerpartner in Zimmer ' + row.room_number + ' eingetragen');
+}
+
+// Nach dem Bestätigen: unbestätigte Zimmerpartner ebenfalls bestätigen?
+async function confirmRoomPartnersToo(id) {
+  if (!id) return;
+  await loadRoomPartnerData();
+  var open = (roomPartnerMap[id] || []).filter(function(o) { return !rpIsOut(o) && o.confirm_status === 'unconfirmed'; });
+  if (!open.length) return;
+  if (!confirm('Zimmerpartner ebenfalls bestätigen?\n\n' + open.map(rpName).join('\n'))) return;
+  var ids = open.map(function(o) { return o.id; });
+  var u = await db.from('participants').update({ confirm_status: 'confirmed', updated_at: new Date().toISOString() }).in('id', ids);
+  if (u.error) { alert('Fehler: ' + u.error.message); return; }
+  toast('✅ ' + ids.length + ' Zimmerpartner bestätigt');
+}
+
+// ---- Zimmer automatisch verteilen (Hotelbelegung) ----
+async function openAutoRoomAssign() {
+  toast('Berechne Zimmerverteilung …');
+  await loadHotelRooms();
+  var list = await loadRoomPartnerData();
+  if (!hotelRoomsCache.length) { alert('Für dieses Event sind keine Zimmer angelegt (Einstellungen → Zimmer).'); return; }
+  var active = list.filter(function(p) { return !rpIsOut(p); });
+  var roomHotel = function(r) { return r.hotels ? r.hotels.name : ''; };
+  var occ = {};
+  active.forEach(function(p) {
+    if (!p.room_number) return;
+    var r = findHotelRoom(p.hotel, p.room_number);
+    if (r) occ[r.id] = (occ[r.id] || 0) + 1;
+  });
+  var rooms = hotelRoomsCache.slice().sort(function(a, b) {
+    return (roomHotel(a) + '|').localeCompare(roomHotel(b) + '|') || String(a.room_number).localeCompare(String(b.room_number), undefined, { numeric: true });
+  });
+  var needs = function(p) { return !p.room_number && !!RP_MAX[p.room_type]; };
+  var seen = {}, plan = [], skipped = [];
+
+  active.forEach(function(p) {
+    if (seen[p.id] || !needs(p)) return;
+    var comp = [p].concat((roomPartnerMap[p.id] || []).filter(function(o) { return !rpIsOut(o); }));
+    comp.forEach(function(o) { seen[o.id] = true; });
+    var open = comp.filter(function(o) { return !o.room_number; });
+    var placed = comp.filter(function(o) { return !!o.room_number; });
+    var names = comp.map(rpName).join(' | ');
+    var warns = [];
+    for (var i = 1; i < comp.length; i++) if (rpDatesDiffer(comp[0], comp[i])) { warns.push('⚠ Check-in/out abweichend: ' + comp.map(function(o) { return rpName(o) + ' ' + rpDateStr(o); }).join(' · ') + ' – ggf. anderes Package wählen'); break; }
+
+    // Ein Partner wohnt schon in einem Zimmer → dazulegen, falls Platz
+    if (placed.length) {
+      var pr = findHotelRoom(placed[0].hotel, placed[0].room_number);
+      if (!pr) { skipped.push(names + ' – Zimmer ' + placed[0].room_number + ' von ' + rpName(placed[0]) + ' ist nicht in der Zimmerliste'); return; }
+      var freeP = (RP_MAX[pr.room_type] || 1) - (occ[pr.id] || 0);
+      if (freeP < open.length) { skipped.push(names + ' – Zimmer ' + pr.room_number + ' von ' + rpName(placed[0]) + ' hat nicht genug freie Betten'); return; }
+      occ[pr.id] = (occ[pr.id] || 0) + open.length;
+      plan.push({ room: pr, members: open, all: comp, join: true, warn: warns.join('<br>') });
+      return;
+    }
+    // Zimmertyp: häufigster gültiger Typ der Gruppe
+    var cnt = {};
+    comp.forEach(function(o) { if (RP_MAX[o.room_type]) cnt[o.room_type] = (cnt[o.room_type] || 0) + 1; });
+    var type = Object.keys(cnt).sort(function(a, b) { return cnt[b] - cnt[a]; })[0];
+    if (Object.keys(cnt).length > 1) warns.push('⚠ Unterschiedliche Zimmertypen in der Gruppe – verwendet: ' + type);
+    if (comp.length > RP_MAX[type]) { skipped.push(names + ' – ' + comp.length + ' Personen, aber ' + type + ' hat nur ' + RP_MAX[type] + ' Betten'); return; }
+    if (comp.length === 1 && type !== 'Einzelzimmer') { skipped.push(names + ' – ' + type + ' ohne Zimmerpartner, bitte manuell zuweisen'); return; }
+    var wantHotel = (comp.find(function(o) { return o.hotel; }) || {}).hotel || '';
+    var hotelKnown = wantHotel && rooms.some(function(r) { return roomHotel(r) === wantHotel; });
+    var room = rooms.find(function(r) { return r.room_type === type && !(occ[r.id] || 0) && (!hotelKnown || roomHotel(r) === wantHotel); });
+    if (!room) { skipped.push(names + ' – kein freies ' + type + (hotelKnown ? ' im ' + wantHotel : '')); return; }
+    occ[room.id] = comp.length;
+    plan.push({ room: room, members: open, all: comp, join: false, warn: warns.join('<br>') });
+  });
+
+  if (!plan.length && !skipped.length) { alert('Alle Teilnehmer mit Zimmerbuchung haben bereits ein Zimmer.'); return; }
+  var items = plan.map(function(pl) {
+    var r = pl.room;
+    return {
+      pl: pl, checked: true,
+      label: 'Zimmer ' + esc(r.room_number) + (r.hotel_room_no ? ' (Hotel-Nr. ' + esc(r.hotel_room_no) + ')' : '') + ' · ' + esc(r.room_type) + ' · ' + esc(roomHotel(r)),
+      sub: (pl.join ? 'dazu: ' : '') + pl.members.map(function(o) { return esc(rpName(o)); }).join(' | ')
+        + (pl.join ? ' (zu ' + pl.all.filter(function(o) { return o.room_number; }).map(function(o) { return esc(rpName(o)); }).join(', ') + ')' : ''),
+      warn: pl.warn
+    };
+  });
+  var foot = skipped.length
+    ? '<div style="margin-top:10px;padding:10px 12px;background:var(--bg2);border-radius:6px;font-size:12px;color:var(--text2)"><strong>Nicht automatisch zugewiesen (' + skipped.length + '):</strong><br>' + skipped.map(esc).join('<br>') + '</div>'
+    : '';
+  var picked = await rpModal('🛏 Zimmer automatisch verteilen',
+    'Vorschlag für alle Teilnehmer mit gebuchtem Zimmertyp, aber ohne Zimmer-Nr. Zimmerpartner aus der Gruppenanmeldung kommen zusammen in ein freies Zimmer. Es wird nur das Zimmer eingetragen – Check-in/Check-out bleiben unverändert.',
+    items, plan.length ? 'Ausgewählte übernehmen' : null, plan.length ? 'Abbrechen' : 'Schließen', foot);
+  if (!picked || !picked.length) return;
+  var ok = 0, errs = [];
+  for (var i = 0; i < picked.length; i++) {
+    var pl = picked[i].pl;
+    for (var j = 0; j < pl.members.length; j++) {
+      var m = pl.members[j];
+      var u = await db.from('participants').update({ hotel: roomHotel(pl.room) || null, room_type: pl.room.room_type, room_number: pl.room.room_number, updated_at: new Date().toISOString() }).eq('id', m.id);
+      if (u.error) errs.push(rpName(m) + ': ' + u.error.message); else ok++;
+    }
+  }
+  if (errs.length) alert('Fehler:\n' + errs.join('\n'));
+  toast('🛏 ' + ok + ' Teilnehmer Zimmern zugewiesen');
+  if (typeof loadHotel === 'function') loadHotel();
+}
+
 async function adminConfirmRegistration(token, id) {
   // Mit Token: regulärer RPC-Weg (bestätigt ggf. die ganze Gruppe).
   if (token) {
@@ -6471,6 +6760,7 @@ async function adminConfirmRegistration(token, id) {
     if (r.error) { alert('Fehler: ' + r.error.message); return; }
     var n = (r.data && r.data.count) || 1;
     alert(n > 1 ? (n + ' Anmeldungen der Gruppe wurden bestaetigt.') : 'Anmeldung wurde bestaetigt.');
+    try { await confirmRoomPartnersToo(id); } catch (e) { console.warn('Zimmerpartner-Bestätigung', e); }
     loadParticipants();
     return;
   }
@@ -6480,6 +6770,7 @@ async function adminConfirmRegistration(token, id) {
   var ur = await db.from('participants').update({ confirm_status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', id);
   if (ur.error) { alert('Fehler: ' + ur.error.message); return; }
   toast('✅ Als bestätigt markiert');
+  try { await confirmRoomPartnersToo(id); } catch (e) { console.warn('Zimmerpartner-Bestätigung', e); }
   loadParticipants();
 }
 
@@ -6959,6 +7250,8 @@ async function loadParticipants() {
     });
   }
 
+  try { await loadRoomPartnerData(); } catch (e) { roomPartnerMap = {}; }
+
   // Split into active and withdrawn
   var withdrawn = rows.filter(function(p){ return p.withdraw === 'Ja'; });
   var active = rows.filter(function(p){ return p.withdraw !== 'Ja'; });
@@ -7047,6 +7340,7 @@ async function loadParticipants() {
         + letterBadgeHtml(p)
         + confirmBadgeHtml(p)
         + confirmLinkBadgeHtml(p)
+        + roomPartnerBadgeHtml(p)
         + '</td>'
       + '<td>' + p.lastname + '</td>'
       + '<td>' + p.firstname + '</td>'
@@ -7730,6 +8024,7 @@ async function saveEntry() {
   }
   if (error) { toast('Fehler: ' + error.message); return; }
   try { await syncHotelRoomNoFromEntry(row.hotel, row.room_number, v('hotel_room_no')); } catch (e) { console.warn('Hotel-Zimmernr. nicht gespeichert', e); }
+  try { await handleRoomPartnersAfterSave(id || row.id, Object.assign({ id: id || row.id }, row)); } catch (e) { console.warn('Zimmerpartner nicht übernommen', e); }
   const msg = id ? 'Eintrag aktualisiert' : 'Eintrag gespeichert';
   document.getElementById('editingId').value = '';
   document.getElementById('entryFormTitle').textContent = 'Neuen Teilnehmer erfassen';
@@ -11194,7 +11489,7 @@ var I18N = {
     nav_idcard: 'ID Cards',
     nav_packages: 'Packages',
     nav_persons: 'Personendatenbank',
-    nav_import: 'Import',
+    nav_import: 'Import / Export',
     nav_hotel: 'Hotelbelegung',
     nav_shuttle: 'Shuttle',
     nav_payments: 'Zahlungen',
@@ -11246,7 +11541,7 @@ var I18N = {
     nav_idcard: 'ID Cards',
     nav_packages: 'Packages',
     nav_persons: 'Person Database',
-    nav_import: 'Import',
+    nav_import: 'Import / Export',
     nav_hotel: 'Hotel Occupancy',
     nav_shuttle: 'Shuttle',
     nav_payments: 'Payments',
@@ -14527,7 +14822,32 @@ async function runTpImport() {
   if (tpLastRows) await buildTpCandidates(tpLastRows);
 }
 
-// Exportiert alle Player des aktiven Events als Excel-Datei (TP-kompatible Felder).
+// Withdraw / Abgesagt: gleiche Logik wie der Block in der Teilnehmerliste (withdraw = 'Ja'),
+// zusätzlich online zurückgezogene (confirm_status 'withdrawn') und Zahlungsstatus 'Abgesagt'.
+function isTpExportExcluded(p) {
+  if (p.withdraw === 'Ja' || p.withdraw === true) return true;
+  if (p.confirm_status === 'withdrawn') return true;
+  if (p.payment_status === 'Abgesagt') return true;
+  return false;
+}
+
+async function initTpExportPage() {
+  var sum = document.getElementById('tpExportSummary');
+  var info = document.getElementById('tpExportInfo'); if (info) info.innerHTML = '';
+  if (!sum) return;
+  if (!currentEventId) { sum.textContent = '⚠️ Kein Event aktiv.'; return; }
+  sum.textContent = 'Lade …';
+  var r = await db.from('participants').select('role,withdraw,confirm_status,payment_status').eq('event_id', currentEventId);
+  if (r.error) { sum.textContent = 'Fehler: ' + r.error.message; return; }
+  var pl = (r.data || []).filter(function(p){ return p.role && String(p.role).trim().toLowerCase() === 'player'; });
+  var ex = pl.filter(isTpExportExcluded).length;
+  var pend = pl.filter(function(p){ return !isTpExportExcluded(p) && p.confirm_status === 'withdraw_pending'; }).length;
+  sum.innerHTML = '<strong style="color:var(--green)">' + (pl.length - ex) + '</strong> Player werden exportiert'
+    + (ex ? ' · <strong style="color:var(--red,#e53935)">' + ex + '</strong> Withdraw/Abgesagt ausgelassen' : '')
+    + (pend ? ' · <span style="color:#ef9f27">⚠ ' + pend + ' mit angefragtem (noch nicht bestätigtem) Rückzug – werden noch exportiert</span>' : '');
+}
+
+// Exportiert alle aktiven Player des aktiven Events als Excel-Datei (TP-kompatible Felder).
 async function exportTpPlayers() {
   if (!currentEventId) { toast('⚠️ Bitte zuerst ein Event aktivieren'); return; }
   var info = document.getElementById('tpExportInfo');
@@ -14535,8 +14855,10 @@ async function exportTpPlayers() {
   try {
     var r = await db.from('participants').select('*').eq('event_id', currentEventId);
     if (r.error) { if (info) info.innerHTML = '<span style="color:var(--red)">Fehler: ' + r.error.message + '</span>'; return; }
-    var players = (r.data || []).filter(function(p){ return p.role && String(p.role).trim().toLowerCase() === 'player'; });
-    if (!players.length) { if (info) info.textContent = 'Keine Player im aktiven Event gefunden.'; toast('Keine Player gefunden'); return; }
+    var allPlayers = (r.data || []).filter(function(p){ return p.role && String(p.role).trim().toLowerCase() === 'player'; });
+    var players = allPlayers.filter(function(p){ return !isTpExportExcluded(p); });
+    var skipped = allPlayers.filter(isTpExportExcluded);
+    if (!players.length) { if (info) info.textContent = 'Keine aktiven Player im aktiven Event gefunden.'; toast('Keine Player gefunden'); return; }
 
     // Geschlecht für TP zurückübersetzen (Männlich→Male, Weiblich→Female)
     function genderOut(g) {
@@ -14566,8 +14888,12 @@ async function exportTpPlayers() {
     XLSX.utils.book_append_sheet(wb, ws, 'Players');
     var evName = (currentEventName || 'Event').replace(/[^\w\-]+/g, '_');
     XLSX.writeFile(wb, 'TP-Export_' + evName + '.xlsx');
-    if (info) info.innerHTML = '<span style="color:var(--green)">' + players.length + ' Player exportiert.</span>';
-    toast(players.length + ' Player exportiert');
+    var skipTxt = skipped.length
+      ? '<br><span style="color:var(--red,#e53935)">' + skipped.length + ' zurückgezogene Player nicht exportiert: '
+        + skipped.map(function(p){ return esc((p.lastname||'') + ', ' + (p.firstname||'')); }).join(' · ') + '</span>'
+      : '';
+    if (info) info.innerHTML = '<span style="color:var(--green)">' + players.length + ' Player exportiert.</span>' + skipTxt;
+    toast(players.length + ' Player exportiert' + (skipped.length ? ' (' + skipped.length + ' Withdraw ausgelassen)' : ''));
   } catch (err) {
     console.error('exportTpPlayers error:', err);
     if (info) info.innerHTML = '<span style="color:var(--red)">Fehler beim Export: ' + (err.message||err) + '</span>';
@@ -20294,7 +20620,7 @@ function recomputeEventRole() {
 }
 
 function canAccess(page) {
-  if (page === 'tpimport') page = 'import';
+  if (page === 'tpimport' || page === 'tpexport') page = 'import';
   if (noEventAccess) return 'hidden';
   if (!currentUserRole || currentUserRole === 'Admin') return 'write';
   var roleObj = (userRolesCache || []).find(function(r) { return r.name === currentUserRole; });
