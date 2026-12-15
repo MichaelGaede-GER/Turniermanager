@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.320 · Commit 5d4e83c · 15.12.2026 06:09"><!--APP_VERSION-->v1.0.320 · 15.12.2026 06:09<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -14982,46 +14982,69 @@ async function exportTpPlayers() {
     //  - Package mit Hotel -> Betrag der Entry Fee, sobald dieser Anteil gedeckt ist
     //    (Status "Bezahlt" oder Betrag erhalten >= Entry Fee)
     //  - Package ohne Hotel, nur teilweise bezahlt, Entry Fee gedeckt -> Betrag der Entry Fee
-    if (!packagesData || !packagesData.length) { try { await loadPackagesData(); } catch(e){} }
+    // Packages frisch für das aktive Event laden (nicht auf evtl. veralteten Cache verlassen)
+    try { await loadPackagesData(); } catch(e){}
+    function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? 0 : n; }
+    function normCode(c){ return String(c == null ? '' : c).trim().toLowerCase(); }
     // Packages des aktiven Events haben Vorrang vor alten Packages ohne Event-Zuordnung
     var pkgByCode = {};
     (packagesData || []).forEach(function(k){
-      if (!k || !k.code) return;
-      if (!pkgByCode[k.code] || k.event_id === currentEventId) pkgByCode[k.code] = k;
+      if (!k || k.code == null) return;
+      var c = normCode(k.code);
+      if (!pkgByCode[c] || k.event_id === currentEventId) pkgByCode[c] = k;
     });
-    function num(v){ var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function findPkg(code) {
+      var c = normCode(code);
+      if (!c) return null;
+      if (pkgByCode[c]) return pkgByCode[c];
+      // z.B. "A – Entry Fee only" oder "A - Entry Fee only" -> Code "a"
+      var head = c.split(/\s+[-–]\s+|\s+/)[0];
+      if (pkgByCode[head]) return pkgByCode[head];
+      // Treffer über die Bezeichnung (Kategorie)
+      return (packagesData || []).find(function(k){ return normCode(k.category) === c; }) || null;
+    }
+    // Hotel nur, wenn Nächte > 0 oder ein echter Zimmertyp hinterlegt ist
     function pkgHasHotel(k) {
       if (!k) return false;
-      var rt = String(k.room_type || '').trim();
-      return num(k.nights) > 0 || (rt !== '' && rt !== '-' && rt !== '–' && rt.toLowerCase() !== 'kein' && rt.toLowerCase() !== 'none');
+      if (num(k.nights) > 0) return true;
+      var rt = normCode(k.room_type);
+      return /zimmer|single|double|triple|twin|room/.test(rt) && !/kein|ohne|no room|none/.test(rt);
     }
-    // Entry Fee = Preis von Package A ("Entry Fee only"); Package B = Entry Fee & Meal package.
-    // Fallback: ein Package ohne Hotel/Meal mit "Entry" im Namen.
-    var entryPkg = (pkgByCode['A'] && !pkgHasHotel(pkgByCode['A']) && num(pkgByCode['A'].price) > 0) ? pkgByCode['A'] : (packagesData || []).find(function(k){
-      var label = (String(k.code || '') + ' ' + String(k.category || '')).toLowerCase();
-      return !pkgHasHotel(k) && label.indexOf('entry') !== -1 && label.indexOf('meal') === -1 && num(k.price) > 0;
-    });
+    // Entry Fee = Preis von Package A ("Entry Fee only"); Fallbacks: Package mit "Entry" im Namen
+    // ohne Hotel/Meal, sonst das günstigste Package ohne Hotel.
+    var pkgA = pkgByCode['a'];
+    var noHotelPkgs = (packagesData || []).filter(function(k){ return !pkgHasHotel(k) && num(k.price) > 0; });
+    var entryPkg = (pkgA && !pkgHasHotel(pkgA) && num(pkgA.price) > 0) ? pkgA
+      : noHotelPkgs.find(function(k){ var l = (normCode(k.code) + ' ' + normCode(k.category)); return l.indexOf('entry') !== -1 && l.indexOf('meal') === -1; })
+      || noHotelPkgs.slice().sort(function(x, y){ return num(x.price) - num(y.price); })[0];
     var entryFeeAmount = entryPkg ? num(entryPkg.price) : num(typeof entryFee !== 'undefined' ? entryFee : 0);
     function fmtPaid(n){ return Math.round(n * 100) / 100; }
+    var paidDiag = [];
     function paidAmount(p) {
-      var status = String(p.payment_status || '').trim();
-      if (status === 'Kostenlos') return '';
-      var isPaid = status === 'Bezahlt';
+      var status = normCode(p.payment_status);
+      if (status === 'kostenlos' || status === 'free') return '';
       var received = num(p.amount_received);
+      var total = num(p.total);
+      var isPaid = status === 'bezahlt' || status === 'paid' || (total > 0 && received >= total);
       var entryCovered = entryFeeAmount > 0 && received >= entryFeeAmount;
-      var k = pkgByCode[p.package];
+      var k = findPkg(p.package);
+      var res = '';
       if (pkgHasHotel(k)) {
-        return (isPaid || entryCovered) && entryFeeAmount > 0 ? fmtPaid(entryFeeAmount) : '';
+        if ((isPaid || entryCovered) && entryFeeAmount > 0) res = fmtPaid(entryFeeAmount);
+      } else if (isPaid) {
+        // Preis aus den Package-Einstellungen (A = 95, B = 185 inkl. Meal); sonst Werte am Teilnehmer
+        var full = k && num(k.price) > 0 ? num(k.price) : (num(p.package_price) || total || received);
+        if (full > 0) res = fmtPaid(full);
+      } else if (entryCovered) {
+        res = fmtPaid(entryFeeAmount);
       }
-      if (isPaid) {
-        // Preis aus den Package-Einstellungen (A = 95, B = 185); sonst Preis am Teilnehmer
-        var pkgPrice = k && num(k.price) > 0 ? num(k.price) : num(p.package_price);
-        // Meal ist im Package-Preis bereits enthalten (B = 185) -> Meal-Option nicht addieren
-        var full = pkgPrice;
-        if (full > 0) return fmtPaid(full);
-        return received > 0 ? fmtPaid(received) : '';
+      // Diagnose: bezahlt/Geld erhalten, aber kein Betrag ermittelt
+      if (res === '' && (isPaid || received > 0)) {
+        paidDiag.push((p.member_id || '') + ' ' + (p.lastname || '') + ': Package "' + (p.package || '–') + '"'
+          + (k ? ' (gefunden, ' + (pkgHasHotel(k) ? 'mit Hotel' : 'ohne Hotel') + ', Preis ' + num(k.price) + ')' : ' (nicht in Packages gefunden)')
+          + ', Status "' + (p.payment_status || '–') + '", erhalten ' + received + ', Entry Fee ' + entryFeeAmount);
       }
-      return entryCovered ? fmtPaid(entryFeeAmount) : '';
+      return res;
     }
 
     var headers = ['Member ID','Name','Firstname','Country','Mobile','Email','Gender','DOB','Event','paid'];
@@ -15046,7 +15069,10 @@ async function exportTpPlayers() {
       ? '<br><span style="color:var(--red,#e53935)">' + skipped.length + ' zurückgezogene Player nicht exportiert: '
         + skipped.map(function(p){ return esc((p.lastname||'') + ', ' + (p.firstname||'')); }).join(' · ') + '</span>'
       : '';
-    if (info) info.innerHTML = '<span style="color:var(--green)">' + players.length + ' Player exportiert.</span>' + skipTxt;
+    var paidCount = aoa.slice(1).filter(function(row){ return row[9] !== ''; }).length;
+    var paidTxt = '<br><span style="color:var(--text2)">Spalte „paid“: ' + paidCount + ' Player mit Betrag · Entry Fee = ' + entryFeeAmount + (entryPkg ? ' (Package ' + esc(String(entryPkg.code)) + ')' : ' (kein Package gefunden)') + '</span>'
+      + (paidDiag.length ? '<br><span style="color:#ef9f27">⚠ Bezahlt, aber kein Betrag ermittelt:<br>' + paidDiag.map(esc).join('<br>') + '</span>' : '');
+    if (info) info.innerHTML = '<span style="color:var(--green)">' + players.length + ' Player exportiert.</span>' + paidTxt + skipTxt;
     toast(players.length + ' Player exportiert' + (skipped.length ? ' (' + skipped.length + ' Withdraw ausgelassen)' : ''));
   } catch (err) {
     console.error('exportTpPlayers error:', err);
