@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.319 · Commit 52c91b3 · 15.12.2026 06:01"><!--APP_VERSION-->v1.0.319 · 15.12.2026 06:01<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -14978,21 +14978,26 @@ async function exportTpPlayers() {
     // --- Feld "paid": bezahlter Betrag für Entry Fee bzw. Entry Fee + Meal Package ---
     // Regeln:
     //  - Kostenlos / nichts bezahlt -> leer
-    //  - Package ohne Hotel, Status "Bezahlt" -> Package-Preis + Meal-Option (z.B. 95 oder 180)
+    //  - Package ohne Hotel, Status "Bezahlt" -> Package-Preis (A = 95, B = 185 inkl. Meal)
     //  - Package mit Hotel -> Betrag der Entry Fee, sobald dieser Anteil gedeckt ist
     //    (Status "Bezahlt" oder Betrag erhalten >= Entry Fee)
     //  - Package ohne Hotel, nur teilweise bezahlt, Entry Fee gedeckt -> Betrag der Entry Fee
     if (!packagesData || !packagesData.length) { try { await loadPackagesData(); } catch(e){} }
+    // Packages des aktiven Events haben Vorrang vor alten Packages ohne Event-Zuordnung
     var pkgByCode = {};
-    (packagesData || []).forEach(function(k){ if (k && k.code) pkgByCode[k.code] = k; });
+    (packagesData || []).forEach(function(k){
+      if (!k || !k.code) return;
+      if (!pkgByCode[k.code] || k.event_id === currentEventId) pkgByCode[k.code] = k;
+    });
     function num(v){ var n = parseFloat(v); return isNaN(n) ? 0 : n; }
     function pkgHasHotel(k) {
       if (!k) return false;
       var rt = String(k.room_type || '').trim();
       return num(k.nights) > 0 || (rt !== '' && rt !== '-' && rt !== '–' && rt.toLowerCase() !== 'kein' && rt.toLowerCase() !== 'none');
     }
-    // Entry Fee = Preis des Packages "Entry-Fee only" (ohne Hotel, ohne Meal) des aktiven Events
-    var entryPkg = (packagesData || []).find(function(k){
+    // Entry Fee = Preis von Package A ("Entry Fee only"); Package B = Entry Fee & Meal package.
+    // Fallback: ein Package ohne Hotel/Meal mit "Entry" im Namen.
+    var entryPkg = (pkgByCode['A'] && !pkgHasHotel(pkgByCode['A']) && num(pkgByCode['A'].price) > 0) ? pkgByCode['A'] : (packagesData || []).find(function(k){
       var label = (String(k.code || '') + ' ' + String(k.category || '')).toLowerCase();
       return !pkgHasHotel(k) && label.indexOf('entry') !== -1 && label.indexOf('meal') === -1 && num(k.price) > 0;
     });
@@ -15009,7 +15014,10 @@ async function exportTpPlayers() {
         return (isPaid || entryCovered) && entryFeeAmount > 0 ? fmtPaid(entryFeeAmount) : '';
       }
       if (isPaid) {
-        var full = num(p.package_price) + num(p.meal_option_price);
+        // Preis aus den Package-Einstellungen (A = 95, B = 185); sonst Preis am Teilnehmer
+        var pkgPrice = k && num(k.price) > 0 ? num(k.price) : num(p.package_price);
+        // Meal ist im Package-Preis bereits enthalten (B = 185) -> Meal-Option nicht addieren
+        var full = pkgPrice;
         if (full > 0) return fmtPaid(full);
         return received > 0 ? fmtPaid(received) : '';
       }
