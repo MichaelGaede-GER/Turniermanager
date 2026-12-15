@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.318 · Commit 2d50aba · 14.12.2026 16:19"><!--APP_VERSION-->v1.0.318 · 14.12.2026 16:19<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -14975,20 +14975,61 @@ async function exportTpPlayers() {
     }
     function val(v){ return v == null ? '' : v; }
 
-    var headers = ['Member ID','Name','Firstname','Country','Mobile','Email','Gender','DOB','Event'];
+    // --- Feld "paid": bezahlter Betrag für Entry Fee bzw. Entry Fee + Meal Package ---
+    // Regeln:
+    //  - Kostenlos / nichts bezahlt -> leer
+    //  - Package ohne Hotel, Status "Bezahlt" -> Package-Preis + Meal-Option (z.B. 95 oder 180)
+    //  - Package mit Hotel -> Betrag der Entry Fee, sobald dieser Anteil gedeckt ist
+    //    (Status "Bezahlt" oder Betrag erhalten >= Entry Fee)
+    //  - Package ohne Hotel, nur teilweise bezahlt, Entry Fee gedeckt -> Betrag der Entry Fee
+    if (!packagesData || !packagesData.length) { try { await loadPackagesData(); } catch(e){} }
+    var pkgByCode = {};
+    (packagesData || []).forEach(function(k){ if (k && k.code) pkgByCode[k.code] = k; });
+    function num(v){ var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function pkgHasHotel(k) {
+      if (!k) return false;
+      var rt = String(k.room_type || '').trim();
+      return num(k.nights) > 0 || (rt !== '' && rt !== '-' && rt !== '–' && rt.toLowerCase() !== 'kein' && rt.toLowerCase() !== 'none');
+    }
+    // Entry Fee = Preis des Packages "Entry-Fee only" (ohne Hotel, ohne Meal) des aktiven Events
+    var entryPkg = (packagesData || []).find(function(k){
+      var label = (String(k.code || '') + ' ' + String(k.category || '')).toLowerCase();
+      return !pkgHasHotel(k) && label.indexOf('entry') !== -1 && label.indexOf('meal') === -1 && num(k.price) > 0;
+    });
+    var entryFeeAmount = entryPkg ? num(entryPkg.price) : num(typeof entryFee !== 'undefined' ? entryFee : 0);
+    function fmtPaid(n){ return Math.round(n * 100) / 100; }
+    function paidAmount(p) {
+      var status = String(p.payment_status || '').trim();
+      if (status === 'Kostenlos') return '';
+      var isPaid = status === 'Bezahlt';
+      var received = num(p.amount_received);
+      var entryCovered = entryFeeAmount > 0 && received >= entryFeeAmount;
+      var k = pkgByCode[p.package];
+      if (pkgHasHotel(k)) {
+        return (isPaid || entryCovered) && entryFeeAmount > 0 ? fmtPaid(entryFeeAmount) : '';
+      }
+      if (isPaid) {
+        var full = num(p.package_price) + num(p.meal_option_price);
+        if (full > 0) return fmtPaid(full);
+        return received > 0 ? fmtPaid(received) : '';
+      }
+      return entryCovered ? fmtPaid(entryFeeAmount) : '';
+    }
+
+    var headers = ['Member ID','Name','Firstname','Country','Mobile','Email','Gender','DOB','Event','paid'];
     var aoa = [headers];
     // nach Nachname sortieren
     players.sort(function(a,b){ return String(a.lastname||'').localeCompare(String(b.lastname||''), 'de'); });
     players.forEach(function(p){
       aoa.push([
         val(p.member_id), val(p.lastname), val(p.firstname), val(p.country),
-        val(p.mobile), val(p.email), genderOut(p.gender), val(p.dob), val(p.events)
+        val(p.mobile), val(p.email), genderOut(p.gender), val(p.dob), val(p.events), paidAmount(p)
       ]);
     });
 
     var XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
     var ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [{wch:14},{wch:18},{wch:16},{wch:12},{wch:16},{wch:26},{wch:9},{wch:12},{wch:10}];
+    ws['!cols'] = [{wch:14},{wch:18},{wch:16},{wch:12},{wch:16},{wch:26},{wch:9},{wch:12},{wch:10},{wch:8}];
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Players');
     var evName = (currentEventName || 'Event').replace(/[^\w\-]+/g, '_');
