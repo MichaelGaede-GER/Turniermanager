@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.321 · Commit 27db203 · 15.12.2026 06:18"><!--APP_VERSION-->v1.0.321 · 15.12.2026 06:18<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -1113,6 +1113,9 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
                   📄 PDF erstellen → Outlook öffnen
                 </button>
                 <div style="font-size:11px;color:var(--text3);margin-top:6px">① PDF drucken/speichern &nbsp;→&nbsp; ② Outlook öffnet sich &nbsp;→&nbsp; ③ PDF manuell anhängen</div>
+                <button class="btn" style="background:#25D366;color:#fff;border-color:#25D366" onclick="generateAndSendConfirmationLetterWhatsApp()">
+                  💬 PDF erstellen → WhatsApp
+                </button>
                 <button class="btn" onclick="generateConfirmationLetterOnly()">
                   👁 Nur Vorschau / Drucken
                 </button>
@@ -3006,6 +3009,33 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
               <thead><tr><th>Bezeichnung</th><th>Preis (€)</th><th>Aktionen</th></tr></thead>
               <tbody id="letterTypesTable"><tr><td colspan="3" class="loading">Lade…</td></tr></tbody>
             </table></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-header">
+            <h3>Confirmation Letter – E-Mail- &amp; WhatsApp-Text</h3>
+          </div>
+          <div class="card-body">
+            <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
+              Dieser Text erscheint automatisch beim Versand des Confirmation Letters (E-Mail und WhatsApp). Gilt für das aktuell aktive Event.
+              Ist für ein Event nichts gespeichert, wird die Vorlage bzw. der Standardtext verwendet. <span id="clTplSource" style="color:var(--text3)"></span>
+            </p>
+            <div class="form-group" style="margin-bottom:10px"><label>Betreff (nur E-Mail)</label><input type="text" id="clTplSubject" oninput="renderClTplPreview()" /></div>
+            <div class="form-group" style="margin-bottom:10px"><label>Text</label><textarea id="clTplBody" rows="10" style="width:100%;font-family:inherit;line-height:1.5" oninput="renderClTplPreview()"></textarea></div>
+            <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Platzhalter einfügen (Klick):</div>
+            <div id="clTplChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+              <button class="btn primary" onclick="saveClEmailTemplate()">💾 Für dieses Event speichern</button>
+              <button class="btn" onclick="saveClEmailTemplateGlobal()">💾 Als Vorlage speichern</button>
+              <button class="btn" onclick="loadClEmailTemplateGlobal()">📥 Aus Vorlage laden</button>
+              <button class="btn" onclick="resetClEmailTemplate()">↺ Standardtext</button>
+            </div>
+            <div style="font-size:11px;color:var(--text3);margin-bottom:6px">👁 Vorschau mit Beispiel-Teilnehmer:</div>
+            <div style="background:var(--bg2);border-radius:var(--radius);padding:12px 14px;font-size:13px">
+              <div id="clTplPrevSubject" style="font-weight:700;margin-bottom:8px"></div>
+              <div id="clTplPrevBody" style="white-space:pre-wrap;line-height:1.5"></div>
+            </div>
           </div>
         </div>
 
@@ -12146,6 +12176,7 @@ async function setActiveEvent(id, name) {
   loadTournamentLinks().catch(function(){});
   loadAgeClasses().catch(function(){});
   loadLetterTypesSettings().catch(function(){});
+  _clEmailTpl = null; loadClEmailTemplateSettings().catch(function(){});
   loadCertificateSettings().catch(function(){});
   toast('Aktives Event: '+name);
 }
@@ -12379,6 +12410,7 @@ async function loadSettings() {
   try { await loadFederationRulesSettings(); } catch(e) { console.error('loadFederationRulesSettings error:', e); }
   try { await loadCertificateSettings(); } catch(e) { console.error('loadCertificateSettings error:', e); }
   try { await loadLetterTypesSettings(); } catch(e) { console.error('loadLetterTypesSettings error:', e); }
+  try { await loadClEmailTemplateSettings(); } catch(e) { console.error('loadClEmailTemplateSettings error:', e); }
   try { await loadPhysioConfig(); } catch(e) { console.error('loadPhysioConfig error:', e); }
   try { await loadWithdrawPolicy(); } catch(e) { console.error('loadWithdrawPolicy error:', e); }
   try { await loadMealOptionsSettings(); } catch(e) { console.error('loadMealOptionsSettings error:', e); }
@@ -13526,16 +13558,163 @@ async function collectConfirmationData() {
 async function generateConfirmationLetterOnly() { var data=await collectConfirmationData(); if(!data) return; var html=buildConfirmationLetterHTML(data); var w=window.open('','_blank'); if(!w) return; w.document.write(html); w.document.close(); setTimeout(function(){w.print();},800); }
 async function generateAndSendConfirmationLetter() {
   var data=await collectConfirmationData(); if(!data) return;
+  if(!_clEmailTpl){ try{ _clEmailTpl=await getClEmailTemplate(); }catch(e){} }
   var email=document.getElementById('f_email')&&document.getElementById('f_email').value.trim(); if(!email){toast('Keine E-Mail-Adresse');return;}
   var fn=document.getElementById('f_firstname')&&document.getElementById('f_firstname').value||'';
   var html=buildConfirmationLetterHTML(data); var w=window.open('','_blank'); if(w){w.document.write(html);w.document.close();}
   toast('Schritt 1: PDF wird geoeffnet - bitte als PDF speichern');
   setTimeout(function(){
-    var subj=encodeURIComponent('Confirmation Letter - '+data.eventName);
-    var body2=encodeURIComponent('Dear '+fn+',\n\nattached the confirmation letter for the '+data.eventName+'.\n\n\nKindest regards,\n\nMichael');
+    var _t=_clFilledTemplate(data);
+    var subj=encodeURIComponent(_t.subject);
+    var body2=encodeURIComponent(_t.body);
     window.location.href='mailto:'+email+'?subject='+subj+'&body='+body2;
     setTimeout(function(){toast('Schritt 2: Outlook geoeffnet - PDF als Anhang hinzufuegen');},500);
   },2000);
+}
+
+// ================= CONFIRMATION LETTER – E-MAIL/WHATSAPP-TEXT (pro Event) =================
+// Speicherung in app_settings: cl_email_tpl_<event_id> (pro Event) -> cl_email_tpl (Vorlage) -> Standardtext.
+var CL_EMAIL_TPL_DEFAULT = {
+  subject: 'Confirmation Letter – {event}',
+  body: 'Dear {firstname},\n\nattached please find your Confirmation Letter ({letter_type}) for the {event} ({event_dates}, {location}).\n\nPlease present this letter together with your passport ({passport_no}) at the embassy.\n\nFor any questions do not hesitate to contact us.\n\nKindest regards,\n\nMichael'
+};
+var CL_TPL_PLACEHOLDERS = ['name','firstname','event','letter_type','passport_no','birthdate','country','event_dates','location'];
+var _clEmailTpl = null; // für das aktive Event aufgelöste Vorlage
+
+async function _clReadSetting(key) {
+  var r = await db.from('app_settings').select('value').eq('key', key).maybeSingle();
+  if (r.error || !r.data || !r.data.value) return null;
+  try { var v = JSON.parse(r.data.value); return (v && typeof v.body === 'string') ? v : null; } catch(e) { return null; }
+}
+async function _clWriteSetting(key, tpl) {
+  await db.from('app_settings').delete().eq('key', key);
+  var r = await db.from('app_settings').insert({ key: key, value: JSON.stringify(tpl) });
+  return r.error;
+}
+// Liefert {subject, body, source} für das aktive Event.
+async function getClEmailTemplate() {
+  var t = currentEventId ? await _clReadSetting('cl_email_tpl_' + currentEventId) : null;
+  if (t) return { subject: t.subject || '', body: t.body, source: 'event' };
+  t = await _clReadSetting('cl_email_tpl');
+  if (t) return { subject: t.subject || '', body: t.body, source: 'global' };
+  return { subject: CL_EMAIL_TPL_DEFAULT.subject, body: CL_EMAIL_TPL_DEFAULT.body, source: 'default' };
+}
+function _clFillText(text, v) {
+  return (text || '').replace(/\{(\w+)\}/g, function(m, k) { return (v[k] !== undefined && v[k] !== null && v[k] !== '') ? String(v[k]) : m; });
+}
+function _clLetterTypeLabel(raw) { return /express/i.test(raw || '') ? 'Express' : 'Standard'; }
+// Werte aus dem geöffneten Teilnehmerformular + Letter-Daten
+function _clValues(data) {
+  function val(id) { var el = document.getElementById(id); return el ? (el.value || '').trim() : ''; }
+  var typeEl = document.getElementById('f_confirmation_letter_type');
+  var rawType = typeEl ? (typeEl.value || typeEl.getAttribute('data-pending-value') || '') : '';
+  var dob = (data && data.dob) || val('cl_dob') || val('f_dob');
+  var countryEl = document.getElementById('f_country');
+  var country = countryEl && countryEl.selectedOptions && countryEl.selectedOptions[0] && countryEl.value ? countryEl.selectedOptions[0].textContent.trim() : val('f_country');
+  return {
+    name: (data && data.fullname) || (val('f_firstname') + ' ' + val('f_lastname')).trim(),
+    firstname: val('f_firstname') || ((data && data.fullname) || '').split(' ')[0],
+    event: (data && data.eventName) || (typeof currentEventName !== 'undefined' ? currentEventName : ''),
+    letter_type: _clLetterTypeLabel(rawType),
+    passport_no: (data && data.passport) || val('cl_passport') || val('f_passport_id'),
+    birthdate: dob ? new Date(dob).toLocaleDateString('de-DE') : '',
+    country: country,
+    event_dates: (data && data.dateFrom && data.dateFrom !== '-') ? data.dateFrom + ' – ' + data.dateTo : '',
+    location: (data && data.location && data.location !== '-') ? data.location : ''
+  };
+}
+function _clFilledTemplate(data) {
+  var t = _clEmailTpl || CL_EMAIL_TPL_DEFAULT;
+  var v = _clValues(data);
+  return { subject: _clFillText(t.subject, v), body: _clFillText(t.body, v) };
+}
+
+// --- Einstellungen ---
+async function loadClEmailTemplateSettings() {
+  _clEmailTpl = await getClEmailTemplate();
+  var s = document.getElementById('clTplSubject'), b = document.getElementById('clTplBody');
+  if (!s || !b) return;
+  s.value = _clEmailTpl.subject; b.value = _clEmailTpl.body;
+  var src = document.getElementById('clTplSource');
+  if (src) src.textContent = _clEmailTpl.source === 'event' ? '(Aktuell: eigener Text für dieses Event)' : _clEmailTpl.source === 'global' ? '(Aktuell: aus Vorlage)' : '(Aktuell: Standardtext)';
+  var chips = document.getElementById('clTplChips');
+  if (chips && !chips.childElementCount) {
+    CL_TPL_PLACEHOLDERS.forEach(function(k) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn'; btn.style.cssText = 'font-size:11px;padding:3px 8px;font-family:monospace';
+      btn.textContent = '{' + k + '}';
+      btn.addEventListener('mousedown', function(e) { e.preventDefault(); });
+      btn.addEventListener('click', function() { insertClPlaceholder(k); });
+      chips.appendChild(btn);
+    });
+  }
+  renderClTplPreview();
+}
+var _clTplLastField = 'clTplBody';
+document.addEventListener('focusin', function(e) { if (e.target && (e.target.id === 'clTplSubject' || e.target.id === 'clTplBody')) _clTplLastField = e.target.id; });
+function insertClPlaceholder(k) {
+  var el = document.getElementById(_clTplLastField); if (!el) return;
+  var t = '{' + k + '}', st = el.selectionStart != null ? el.selectionStart : el.value.length, en = el.selectionEnd != null ? el.selectionEnd : st;
+  el.value = el.value.slice(0, st) + t + el.value.slice(en);
+  el.focus(); el.selectionStart = el.selectionEnd = st + t.length;
+  renderClTplPreview();
+}
+function renderClTplPreview() {
+  var s = document.getElementById('clTplSubject'), b = document.getElementById('clTplBody');
+  if (!s || !b) return;
+  var sample = { name: 'Amir Khan', firstname: 'Amir', event: (typeof currentEventName !== 'undefined' && currentEventName) || 'German Junior Open 2027', letter_type: 'Standard', passport_no: 'AB1234567', birthdate: '14.03.2010', country: 'Pakistan', event_dates: '1st of July 2027 – 4th of July 2027', location: 'Hamburg' };
+  var ps = document.getElementById('clTplPrevSubject'), pb = document.getElementById('clTplPrevBody');
+  if (ps) ps.textContent = _clFillText(s.value, sample);
+  if (pb) pb.textContent = _clFillText(b.value, sample);
+}
+function _clTplFromFields() {
+  var s = document.getElementById('clTplSubject'), b = document.getElementById('clTplBody');
+  return { subject: s ? s.value : '', body: b ? b.value : '' };
+}
+async function saveClEmailTemplate() {
+  if (!currentEventId) { toast('⚠️ Bitte zuerst ein Event aktivieren'); return; }
+  var t = _clTplFromFields(); if (!t.body.trim()) { toast('Bitte zuerst einen Text eingeben.'); return; }
+  var err = await _clWriteSetting('cl_email_tpl_' + currentEventId, t);
+  if (err) { toast('Fehler: ' + err.message); return; }
+  toast('✅ Text für dieses Event gespeichert');
+  loadClEmailTemplateSettings();
+}
+async function saveClEmailTemplateGlobal() {
+  var t = _clTplFromFields(); if (!t.body.trim()) { toast('Bitte zuerst einen Text eingeben.'); return; }
+  var err = await _clWriteSetting('cl_email_tpl', t);
+  if (err) { toast('Fehler: ' + err.message); return; }
+  toast('✅ Als Vorlage gespeichert (gilt für Events ohne eigenen Text)');
+  loadClEmailTemplateSettings();
+}
+async function loadClEmailTemplateGlobal() {
+  var t = await _clReadSetting('cl_email_tpl');
+  if (!t) { toast('Noch keine Vorlage gespeichert'); return; }
+  document.getElementById('clTplSubject').value = t.subject || '';
+  document.getElementById('clTplBody').value = t.body;
+  renderClTplPreview();
+  toast('Vorlage geladen – zum Übernehmen „Für dieses Event speichern“');
+}
+function resetClEmailTemplate() {
+  document.getElementById('clTplSubject').value = CL_EMAIL_TPL_DEFAULT.subject;
+  document.getElementById('clTplBody').value = CL_EMAIL_TPL_DEFAULT.body;
+  renderClTplPreview();
+  toast('Standardtext eingesetzt – zum Übernehmen speichern');
+}
+
+// --- Versand per WhatsApp ---
+async function generateAndSendConfirmationLetterWhatsApp() {
+  var data = await collectConfirmationData(); if (!data) return;
+  var mob = document.getElementById('f_mobile') && document.getElementById('f_mobile').value.trim();
+  var num = _waNormalize(mob);
+  if (!num) { toast('⚠ Keine verwertbare Mobilnummer'); return; }
+  if (!_clEmailTpl) { try { _clEmailTpl = await getClEmailTemplate(); } catch(e) {} }
+  var html = buildConfirmationLetterHTML(data); var w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); }
+  toast('Schritt 1: PDF wird geoeffnet - bitte als PDF speichern');
+  var text = _clFilledTemplate(data).body;
+  setTimeout(function() {
+    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank');
+    setTimeout(function() { toast('Schritt 2: WhatsApp geoeffnet - PDF als Anhang hinzufuegen'); }, 500);
+  }, 2000);
 }
 
 // PERSONS DB
