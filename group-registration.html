@@ -2736,6 +2736,7 @@ async function submitGroupRegistration() {
       r.confirm_token  = sharedConfirmToken;
       r.withdraw_token = sharedWithdrawToken;
       r.confirm_status = 'unconfirmed';
+      r.entry_source = 'self'; // Eingang: selbst registriert (Eingangsdatum setzt die Datenbank)
     }
     Object.keys(leaderData).forEach(function(k) { r[k] = leaderData[k]; });
   });
@@ -2755,6 +2756,7 @@ async function submitGroupRegistration() {
       newRows.forEach(function(row) {
         var gc = existingGroupConfirm || {};
         row.confirm_status = gc.confirm_status || 'confirmed';
+        row.entry_source = 'self'; // Eingang: selbst registriert (nachträglich zur Gruppe hinzugefügt)
         if (gc.confirm_token)  row.confirm_token  = gc.confirm_token;
         if (gc.withdraw_token) row.withdraw_token = gc.withdraw_token;
       });

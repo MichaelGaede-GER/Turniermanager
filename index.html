@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.322 · Commit 23bc19b · 18.12.2026 01:31"><!--APP_VERSION-->v1.0.322 · 18.12.2026 01:31<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.316 · Commit 40a576d · 06.12.2026 07:24"><!--APP_VERSION-->v1.0.316 · 06.12.2026 07:24<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -587,7 +587,18 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <option value="withdrawn">🚫 Zurückgezogen</option>
           </select>
           <select id="filterRole" onchange="loadParticipants()"><option value="">Alle Rollen</option><option>Player</option><option>Coach</option><option>Parent</option><option>ESF Official</option><option>Referee</option><option>Director</option><option>DSQV</option><option>Turnierstab</option></select>
+          <select id="filterImport" onchange="loadParticipants()" style="font-size:12px" title="Nur Teilnehmer aus einem bestimmten Import anzeigen">
+            <option value="">Alle Importe</option>
+          </select>
+          <select id="filterSource" onchange="loadParticipants()" style="font-size:12px" title="Wie ist der Teilnehmer ins System gekommen?">
+            <option value="">Alle Quellen</option>
+            <option value="import">📥 TP-Import</option>
+            <option value="self">🌐 Selbst registriert</option>
+            <option value="admin">✍️ Manuell erfasst</option>
+            <option value="unknown">❔ Unbekannt (Altbestand)</option>
+          </select>
         </div>
+        <div id="importBatchBanner" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--blue-bg);border:1px solid var(--blue);border-radius:8px;font-size:13px;color:var(--blue);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"></div>
         <div class="card">
           <div class="table-wrap"><table>
             <thead><tr>
@@ -603,9 +614,10 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
   <th class="sortable" onclick="sortParticipants('coach_name')" id="pth_coach_name">Coach <span class="sort-icon">↕</span></th>
   <th class="sortable" onclick="sortParticipants('payment_status')" id="pth_payment_status">Zahlung <span class="sort-icon">↕</span></th>
   <th class="sortable" onclick="sortParticipants('total')" id="pth_total">Gesamt <span class="sort-icon">↕</span></th>
+  <th class="sortable" onclick="sortParticipants('entry_date')" id="pth_entry_date" title="Eingangsdatum (fest, ändert sich beim Bearbeiten nicht)" style="white-space:nowrap">Eingang <span class="sort-icon">↕</span></th>
   <th class="sortable" onclick="sortParticipants('updated_at')" id="pth_updated_at" title="Zuletzt bearbeitet" style="text-align:center">✏ <span class="sort-icon">↕</span></th>
 </tr></thead>
-            <tbody id="participantsTable"><tr><td colspan="12" class="loading">Lade…</td></tr></tbody>
+            <tbody id="participantsTable"><tr><td colspan="14" class="loading">Lade…</td></tr></tbody>
           </table></div>
         </div>
       </div>
@@ -654,6 +666,19 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
                 <svg viewBox="0 0 24 24" style="width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;display:inline;vertical-align:-2px;margin-right:4px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                 In Datenbank speichern
               </button>
+            </div>
+            <div id="entryIntakeBox" style="margin-bottom:14px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius)">
+              <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px">📥 Eingang</div>
+              <div class="form-grid">
+                <div class="form-group"><label>Eingangsdatum</label><input type="datetime-local" id="f_entry_date" /></div>
+                <div class="form-group"><label>Quelle</label><select id="f_entry_source">
+                  <option value="">❔ Unbekannt (Altbestand)</option>
+                  <option value="import">📥 TP-Import</option>
+                  <option value="self">🌐 Selbst registriert</option>
+                  <option value="admin">✍️ Manuell erfasst</option>
+                </select></div>
+              </div>
+              <div id="entryIntakeMeta" style="margin-top:8px;font-size:11px;color:var(--text3);line-height:1.6">🔒 Wird beim Anlegen automatisch gesetzt und ändert sich beim Bearbeiten nicht. Bei neuen Teilnehmern leer lassen = jetzt.</div>
             </div>
         <div class="form-section">
               <div class="form-grid">
@@ -6453,7 +6478,7 @@ function sortParticipants(field) {
     participantSortDir = participantSortDir === 'asc' ? 'desc' : 'asc';
   } else {
     participantSortField = field;
-    participantSortDir = 'asc';
+    participantSortDir = (field === 'entry_date') ? 'desc' : 'asc'; // Eingang: neueste zuerst
   }
   document.querySelectorAll('#page-entry .sortable, #participantsTable').forEach(function(el){
     el.classList && el.classList.remove('sort-asc','sort-desc');
@@ -6856,22 +6881,29 @@ function _adminRandomToken() {
   ).replace(/-/g, '');
 }
 
-async function sendParticipantConfirmation(id) {
-  if (!id) return;
-  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return; }
+// opts (optional, für den Sammelversand): { bulk: true, sendFed: true|false }
+//   bulk    → keine Einzel-Rückfrage, kein Neuladen der Liste nach jedem Versand
+//   sendFed → Verbands-Zusatzmail ohne Rückfrage mitsenden (true) bzw. auslassen (false)
+// Rückgabe: true bei erfolgreichem Versand, sonst false.
+async function sendParticipantConfirmation(id, opts) {
+  opts = opts || {};
+  if (!id) return false;
+  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return false; }
 
   var pr = await db.from('participants').select('*').eq('id', id).single();
-  if (pr.error || !pr.data) { toast('Teilnehmer nicht gefunden.'); return; }
+  if (pr.error || !pr.data) { toast('Teilnehmer nicht gefunden.'); return false; }
   var p = pr.data;
-  if (!p.email || !p.email.trim()) { toast('⚠ Keine E-Mail-Adresse hinterlegt – Versand nicht möglich.'); return; }
+  if (!p.email || !p.email.trim()) { if (!opts.bulk) toast('⚠ Keine E-Mail-Adresse hinterlegt – Versand nicht möglich.'); return false; }
 
-  if (!confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\nDie Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link.')) return;
+  if (!opts.bulk && !confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\nDie Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link.')) return false;
 
   // Land mit Verbands-Bestätigungspflicht? (Einstellungen → Verbands-Zusatzmails)
   await _loadFederationRules();
   var fedRules = _matchFederationRules(p.country);
   var sendFed = false;
-  if (fedRules.length) {
+  if (fedRules.length && opts.bulk) {
+    sendFed = !!opts.sendFed;
+  } else if (fedRules.length) {
     var fedInfo = fedRules.map(function (fr) { return '• ' + (fr.federation_name || fr.countries) + ' → ' + _fedRecipients(fr, p).join(', '); }).join('\n');
     sendFed = confirm('🏳 ' + p.firstname + ' ' + p.lastname + ' kommt aus ' + (p.country || '?') + ' – hier ist die Bestätigung durch den Nationalverband nötig.\n\n'
       + 'Zusätzlich zur normalen Bestätigung wird diese Zusatzmail gesendet:\n' + fedInfo
@@ -6885,7 +6917,7 @@ async function sendParticipantConfirmation(id) {
   if (!p.withdraw_token) patch.withdraw_token = _adminRandomToken();
   if (Object.keys(patch).length) {
     var up = await db.from('participants').update(patch).eq('id', id);
-    if (up.error) { toast('Fehler beim Erzeugen der Links: ' + up.error.message); return; }
+    if (up.error) { toast('Fehler beim Erzeugen der Links: ' + up.error.message); return false; }
     Object.assign(p, patch);
   }
 
@@ -6972,17 +7004,17 @@ async function sendParticipantConfirmation(id) {
       confirm_link: confirmLink,
       withdraw_link: withdrawLink
     });
-    toast('📧 E-Mail an ' + p.email + ' gesendet');
+    if (!opts.bulk) toast('📧 E-Mail an ' + p.email + ' gesendet');
     // Versandzeitpunkt merken (Spalte confirm_mail_sent_at, siehe SQL-Update). Fehler hier
     // (z.B. Spalte noch nicht angelegt) duerfen den erfolgreichen Versand nicht ueberdecken.
     try {
       var sm = await db.from('participants').update({ confirm_mail_sent_at: new Date().toISOString() }).eq('id', id);
       if (sm.error) console.warn('confirm_mail_sent_at:', sm.error.message);
-      else if (typeof loadParticipants === 'function') loadParticipants();
+      else if (!opts.bulk && typeof loadParticipants === 'function') loadParticipants();
     } catch (e2) { console.warn('confirm_mail_sent_at:', e2); }
   } catch (e) {
     toast('❌ Versand fehlgeschlagen: ' + (e && (e.text || e.message) || e));
-    return;
+    return false;
   }
 
   // Zusatzmail(s) an Teilnehmer + Nationalverband (Einstellungen → Verbands-Zusatzmails)
@@ -6991,6 +7023,152 @@ async function sendParticipantConfirmation(id) {
       await _sendFederationMail(fedRules[fi], p, evName);
     }
   }
+  return true;
+}
+
+// ==== EINGANG (Eingangsdatum / Quelle / Import-Kennung) ====
+// entry_date wird beim Anlegen einmalig gesetzt (DB-Trigger) und ändert sich beim
+// Bearbeiten nicht. entry_source: 'import' | 'self' | 'admin' (NULL = Altbestand).
+// import_batch: ISO-Zeitstempel des TP-Imports – alle Spieler eines Imports teilen ihn.
+var ENTRY_SOURCE_META = {
+  'import':  { icon: '📥', label: 'TP-Import',          color: 'var(--blue)',  bg: 'var(--blue-bg)' },
+  'self':    { icon: '🌐', label: 'Selbst registriert', color: 'var(--green)', bg: 'var(--green-bg)' },
+  'admin':   { icon: '✍️', label: 'Manuell erfasst',    color: 'var(--text2)', bg: 'var(--bg2)' },
+  'unknown': { icon: '❔', label: 'Unbekannt',          color: 'var(--text3)', bg: 'var(--bg2)' }
+};
+var _importBatchRows = [];   // Teilnehmer des aktuell gefilterten Imports (für den Sammelversand)
+var _importBatchSending = false;
+
+function _pad2(n) { return String(n).padStart(2, '0'); }
+// ISO → Wert für <input type="datetime-local"> (lokale Zeit)
+function isoToLocalInput(iso) {
+  if (!iso) return '';
+  var d = new Date(iso); if (isNaN(d.getTime())) return '';
+  return d.getFullYear() + '-' + _pad2(d.getMonth() + 1) + '-' + _pad2(d.getDate()) + 'T' + _pad2(d.getHours()) + ':' + _pad2(d.getMinutes());
+}
+// Wert aus <input type="datetime-local"> → ISO (UTC)
+function localInputToIso(val) {
+  if (!val) return null;
+  var d = new Date(val); return isNaN(d.getTime()) ? null : d.toISOString();
+}
+function fmtDateTimeDe(iso) {
+  if (!iso) return '–';
+  var d = new Date(iso); if (isNaN(d.getTime())) return '–';
+  return d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+function importBatchLabel(batch) { return 'TP ' + fmtDateTimeDe(batch); }
+
+function entryCellHtml(p) {
+  var meta = ENTRY_SOURCE_META[p.entry_source] || ENTRY_SOURCE_META.unknown;
+  var when = p.entry_date || p.created_at;
+  var title = 'Eingang: ' + fmtDateTimeDe(when) + ' · ' + meta.label + (p.import_batch ? ' · Import ' + importBatchLabel(p.import_batch) : '');
+  return '<td style="font-size:11px;white-space:nowrap;line-height:1.5" title="' + title + '">'
+    + (when ? new Date(when).toLocaleDateString('de-DE') + ' ' + new Date(when).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '–')
+    + '<br><span style="display:inline-block;font-size:10px;padding:1px 6px;border-radius:8px;background:' + meta.bg + ';color:' + meta.color + '">' + meta.icon + ' ' + meta.label + '</span>'
+    + '</td>';
+}
+
+// „NEU"-Badge: importiert, aber noch keine Bestätigungsmail verschickt.
+function isNewImportPending(p) { return p.entry_source === 'import' && !p.confirm_mail_sent_at; }
+function newImportBadgeHtml(p) {
+  return isNewImportPending(p)
+    ? ' <span style="display:inline-block;background:var(--amber);color:#000;border-radius:8px;font-size:9px;padding:1px 6px;font-weight:700;vertical-align:middle" title="Neu importiert – Bestätigungsmail noch nicht gesendet">NEU</span>'
+    : '';
+}
+
+// Füllt das Import-Dropdown mit allen Importen des aktiven Events (neuester zuerst).
+async function refreshImportFilterOptions() {
+  var sel = document.getElementById('filterImport');
+  if (!sel) return [];
+  var cur = sel.value;
+  var batches = [];
+  try {
+    var q = db.from('participants').select('import_batch').not('import_batch', 'is', null);
+    if (currentEventId) q = q.eq('event_id', currentEventId);
+    var r = await q;
+    if (!r.error) {
+      var counts = {};
+      (r.data || []).forEach(function(x) { counts[x.import_batch] = (counts[x.import_batch] || 0) + 1; });
+      batches = Object.keys(counts).sort().reverse().map(function(b) { return { batch: b, count: counts[b] }; });
+    }
+  } catch (e) { console.warn('Import-Filter:', e); }
+  sel.innerHTML = '<option value="">Alle Importe</option>'
+    + (batches.length ? '<option value="__last__">📥 Letzter Import (' + batches[0].count + ')</option>' : '')
+    + batches.map(function(b) { return '<option value="' + b.batch + '">' + importBatchLabel(b.batch) + ' (' + b.count + ')</option>'; }).join('');
+  if (cur && Array.prototype.some.call(sel.options, function(o) { return o.value === cur; })) sel.value = cur;
+  return batches;
+}
+
+function renderImportBatchBanner(batch, rows) {
+  var el = document.getElementById('importBatchBanner');
+  if (!el) return;
+  _importBatchRows = rows || [];
+  if (!batch) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  var open = _importBatchRows.filter(function(p) { return !p.confirm_mail_sent_at && p.withdraw !== 'Ja'; });
+  var openWithMail = open.filter(function(p) { return p.email && String(p.email).trim(); });
+  var noMail = open.length - openWithMail.length;
+  el.style.display = 'flex';
+  el.innerHTML = '<span>📥 Import vom <strong>' + fmtDateTimeDe(batch) + '</strong> – ' + _importBatchRows.length + ' Spieler, '
+    + (open.length ? '<strong>' + open.length + '</strong> ohne Bestätigungsmail' : 'alle haben die Bestätigungsmail erhalten ✅')
+    + (noMail ? ' <span style="color:var(--amber)">(' + noMail + ' ohne E-Mail-Adresse)</span>' : '')
+    + '</span>'
+    + '<span style="display:flex;gap:8px;align-items:center">'
+    + (openWithMail.length ? '<button class="btn primary" id="importBatchSendBtn" style="font-size:12px" onclick="sendImportBatchConfirmations()">📧 Bestätigungsmail an alle (' + openWithMail.length + ')</button>' : '')
+    + '<button class="btn" style="font-size:12px" onclick="document.getElementById(\'filterImport\').value=\'\';loadParticipants()">✕ Filter aufheben</button>'
+    + '</span>';
+}
+
+// Sammelversand: Bestätigungsmail an alle Spieler des gefilterten Imports, die noch keine bekommen haben.
+async function sendImportBatchConfirmations() {
+  if (_importBatchSending) return;
+  var targets = _importBatchRows.filter(function(p) {
+    return !p.confirm_mail_sent_at && p.withdraw !== 'Ja' && p.email && String(p.email).trim();
+  });
+  if (!targets.length) { toast('Keine offenen Bestätigungsmails in diesem Import'); return; }
+  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return; }
+  if (!confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + targets.length + ' Spieler senden?\n\n'
+    + targets.slice(0, 15).map(function(p) { return '• ' + p.lastname + ', ' + p.firstname + ' (' + p.email + ')'; }).join('\n')
+    + (targets.length > 15 ? '\n… und ' + (targets.length - 15) + ' weitere' : ''))) return;
+
+  // Verbands-Zusatzmails: einmal für alle betroffenen Spieler fragen
+  var sendFed = false;
+  try {
+    await _loadFederationRules();
+    var fedTargets = targets.filter(function(p) { return _matchFederationRules(p.country).length; });
+    if (fedTargets.length) {
+      sendFed = confirm('🏳 ' + fedTargets.length + ' Spieler kommen aus Ländern mit Verbands-Bestätigungspflicht:\n'
+        + fedTargets.map(function(p) { return '• ' + p.lastname + ', ' + p.firstname + ' (' + (p.country || '?') + ')'; }).join('\n')
+        + '\n\nOK = Verbands-Zusatzmail mitsenden · Abbrechen = nur normale Bestätigung');
+    }
+  } catch (e) { console.warn('Verbandsregeln:', e); }
+
+  _importBatchSending = true;
+  var btn = document.getElementById('importBatchSendBtn');
+  var ok = 0, fail = 0, failNames = [];
+  for (var i = 0; i < targets.length; i++) {
+    if (btn) { btn.disabled = true; btn.textContent = '📧 Sende ' + (i + 1) + ' / ' + targets.length + ' …'; }
+    var res = false;
+    try { res = await sendParticipantConfirmation(targets[i].id, { bulk: true, sendFed: sendFed }); } catch (e) { res = false; }
+    if (res) ok++; else { fail++; failNames.push(targets[i].lastname + ', ' + targets[i].firstname); }
+  }
+  _importBatchSending = false;
+  toast(fail ? ('📧 ' + ok + ' gesendet, ' + fail + ' fehlgeschlagen') : ('📧 ' + ok + ' Bestätigungsmails gesendet'));
+  if (fail) alert('Nicht gesendet:\n' + failNames.join('\n'));
+  loadParticipants();
+}
+
+// Nach dem TP-Import direkt in die Teilnehmerliste springen, gefiltert auf diesen Import.
+async function showImportBatchInParticipants(batch) {
+  nav('participants');
+  await refreshImportFilterOptions();
+  var sel = document.getElementById('filterImport');
+  if (sel) {
+    if (!Array.prototype.some.call(sel.options, function(o) { return o.value === batch; })) {
+      var o = document.createElement('option'); o.value = batch; o.textContent = importBatchLabel(batch); sel.appendChild(o);
+    }
+    sel.value = batch;
+  }
+  loadParticipants();
 }
 
 // ==== VERBANDS-ZUSATZMAILS ====
@@ -7270,8 +7448,9 @@ async function loadParticipants() {
   const filterPkg = document.getElementById('filterPackage') && document.getElementById('filterPackage').value;
   if (filterPkg) q = q.eq('package', filterPkg);
   const qResult = await q;
-  if (qResult.error && participantSortField === 'updated_at') {
-    // updated_at column might not exist yet - fallback to created_at
+  if (qResult.error && (participantSortField === 'updated_at' || participantSortField === 'entry_date')) {
+    // updated_at / entry_date column might not exist yet (SQL-Migration) - fallback to created_at
+    if (participantSortField === 'entry_date') toast('⚠️ Spalte entry_date fehlt – bitte SQL-Migration sql-eingangsdatum-import.sql ausführen');
     participantSortField = 'created_at';
     q = db.from('participants').select('*').order('created_at', { ascending: false });
     if (currentEventId) q = q.eq('event_id', currentEventId);
@@ -7290,6 +7469,16 @@ async function loadParticipants() {
   else if (letterFilter === 'open') rows = rows.filter(function(p) {
     return letterRequested(p) && (p.visa || '').toLowerCase() !== 'ausgestellt';
   });
+
+  // Filter auf Import (TP-Import-Kennung) und Quelle (Eingang)
+  var importBatches = await refreshImportFilterOptions();
+  var importFilter = document.getElementById('filterImport') && document.getElementById('filterImport').value;
+  if (importFilter === '__last__') importFilter = importBatches.length ? importBatches[0].batch : '';
+  if (importFilter) rows = rows.filter(function(p) { return p.import_batch === importFilter; });
+  var sourceFilter = document.getElementById('filterSource') && document.getElementById('filterSource').value;
+  if (sourceFilter === 'unknown') rows = rows.filter(function(p) { return !p.entry_source; });
+  else if (sourceFilter) rows = rows.filter(function(p) { return p.entry_source === sourceFilter; });
+  renderImportBatchBanner(importFilter, importFilter ? rows : []);
 
   // Filter auf Bestaetigungsstatus (Double-Opt-In)
   var confFilter = document.getElementById('filterConfirm') && document.getElementById('filterConfirm').value;
@@ -7401,7 +7590,7 @@ async function loadParticipants() {
         + confirmLinkBadgeHtml(p)
         + roomPartnerBadgeHtml(p)
         + '</td>'
-      + '<td>' + p.lastname + '</td>'
+      + '<td>' + p.lastname + newImportBadgeHtml(p) + '</td>'
       + '<td>' + p.firstname + '</td>'
       + '<td>' + (p.country||'-') + '</td>'
       + '<td>' + (p.events||'-') + ageBadge + '</td>'
@@ -7410,12 +7599,13 @@ async function loadParticipants() {
       + '<td>' + (p.coach_name||'-') + '</td>'
       + '<td>' + sb + '</td>'
       + '<td>' + fmt(p.total) + '</td>'
+      + entryCellHtml(p)
       + '<td style="font-size:10px;color:var(--text3);white-space:nowrap;text-align:center">' + (p.updated_at ? new Date(p.updated_at).toLocaleDateString('de-DE') + '<br>' + new Date(p.updated_at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}) : '–') + '</td>'
       + '</tr>';
   }
 
   function makeGroupHeader(label, count, color) {
-    return '<tr><td colspan="13" style="padding:9px 14px;background:var(--bg3);font-weight:700;font-size:12px;color:var(--text);border-top:3px solid var(--border2);border-bottom:1px solid var(--border);letter-spacing:0.5px;text-transform:uppercase">'
+    return '<tr><td colspan="14" style="padding:9px 14px;background:var(--bg3);font-weight:700;font-size:12px;color:var(--text);border-top:3px solid var(--border2);border-bottom:1px solid var(--border);letter-spacing:0.5px;text-transform:uppercase">'
       + '<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + color + ';margin-right:8px;vertical-align:middle;border:1px solid var(--border2)"></span>'
       + label + ' <span style="font-weight:400;color:var(--text3);text-transform:none;font-size:11px">&nbsp;(' + count + ')</span></td></tr>';
   }
@@ -7458,7 +7648,7 @@ async function loadParticipants() {
   }
 
   document.getElementById('participantsTable').innerHTML = html ||
-    '<tr><td colspan="13" class="empty">Keine Eintraege gefunden</td></tr>';
+    '<tr><td colspan="14" class="empty">Keine Eintraege gefunden</td></tr>';
 
   // Scroll to and highlight last edited row
   if (window._lastEditedId) {
@@ -7603,6 +7793,10 @@ function clearForm() {
   fields.forEach(f => { const el = document.getElementById('f_'+f); if (el) el.value = ''; });
   var _endSt = document.getElementById('f_endorsement_status'); if (_endSt) _endSt.value = 'pending';
   if (typeof renderEntryEndorsementDoc === 'function') renderEntryEndorsementDoc();
+  // Eingang zurücksetzen: neuer Teilnehmer = jetzt, manuell erfasst
+  var _ced = document.getElementById('f_entry_date'); if (_ced) { _ced.value = ''; _ced.dataset.orig = ''; }
+  var _ces = document.getElementById('f_entry_source'); if (_ces) { _ces.value = 'admin'; _ces.dataset.orig = ''; }
+  var _cem = document.getElementById('entryIntakeMeta'); if (_cem) _cem.innerHTML = '🔒 Wird beim Anlegen automatisch gesetzt und ändert sich beim Bearbeiten nicht. Bei neuen Teilnehmern leer lassen = jetzt.';
   setPlacementValue('');
   /* f_entry_fee removed */
   const exprCb = document.getElementById('f_express'); if (exprCb) exprCb.checked = false;
@@ -7707,6 +7901,14 @@ async function editEntry(id) {
     }
   });
   ['dob','checkin','checkout','arrival_date','departure_date','payment_date','withdraw_date','mahnung_date'].forEach(f => { const el = document.getElementById('f_'+f); if (el) el.value = p[f]||''; });
+  // Eingang (fest): Datum + Quelle, plus Info zu Import und letzter Änderung
+  var _edEl = document.getElementById('f_entry_date'); if (_edEl) { _edEl.value = isoToLocalInput(p.entry_date || p.created_at); _edEl.dataset.orig = _edEl.value; }
+  var _esEl = document.getElementById('f_entry_source'); if (_esEl) { _esEl.value = p.entry_source || ''; _esEl.dataset.orig = _esEl.value; }
+  var _emEl = document.getElementById('entryIntakeMeta');
+  if (_emEl) _emEl.innerHTML = '🔒 Wird beim Anlegen automatisch gesetzt und ändert sich beim Bearbeiten nicht.'
+    + (p.import_batch ? '<br>Import-Kennung: ' + importBatchLabel(p.import_batch) : '')
+    + '<br>Zuletzt geändert: ' + fmtDateTimeDe(p.updated_at)
+    + ' · Bestätigungsmail: ' + (p.confirm_mail_sent_at ? 'gesendet am ' + fmtDateTimeDe(p.confirm_mail_sent_at) : 'nicht gesendet');
   var _endStatusEl = document.getElementById('f_endorsement_status'); if (_endStatusEl && !_endStatusEl.value) _endStatusEl.value = 'pending';
   renderEntryEndorsementDoc();
   var clPob = document.getElementById('cl_place_of_birth'); if (clPob) clPob.value = p.place_of_birth || '';
@@ -8068,11 +8270,30 @@ async function saveEntry() {
     return;
   }
 
+  // Eingang: nur schreiben, wenn neu angelegt oder von Hand geändert. Sonst bleibt der
+  // Wert in der Datenbank unverändert (zusätzlich schützt ein DB-Trigger).
+  var _entryDateEl = document.getElementById('f_entry_date');
+  var _entrySrcEl = document.getElementById('f_entry_source');
+  if (!id) {
+    row.entry_date = localInputToIso(_entryDateEl && _entryDateEl.value) || new Date().toISOString();
+    row.entry_source = (_entrySrcEl && _entrySrcEl.value) || 'admin';
+  } else {
+    if (_entryDateEl && _entryDateEl.value && _entryDateEl.value !== _entryDateEl.dataset.orig) row.entry_date = localInputToIso(_entryDateEl.value);
+    if (_entrySrcEl && _entrySrcEl.value && _entrySrcEl.value !== _entrySrcEl.dataset.orig) row.entry_source = _entrySrcEl.value;
+  }
+
   if (id) {
     ({ error } = await db.from('participants').update(row).eq('id', id));
   } else {
     row.id = participantTempId;
     ({ error } = await db.from('participants').insert(row));
+  }
+  // Fallback, falls die SQL-Migration (Spalten entry_date / entry_source) noch nicht ausgeführt wurde
+  if (error && /entry_date|entry_source/.test(error.message || '')) {
+    delete row.entry_date; delete row.entry_source;
+    toast('⚠️ Spalten für das Eingangsdatum fehlen – bitte SQL-Migration sql-eingangsdatum-import.sql ausführen.');
+    if (id) ({ error } = await db.from('participants').update(row).eq('id', id));
+    else ({ error } = await db.from('participants').insert(row));
   }
   // Fallback, falls die SQL-Migration (Spalte visa_full_name) noch nicht ausgeführt wurde
   if (error && /visa_full_name/.test(error.message || '')) {
@@ -15088,20 +15309,38 @@ async function runTpImport() {
   var btn = document.getElementById('tpImportBtn'); if (btn) { btn.disabled = true; btn.textContent = 'Importiere…'; }
   var prog = document.getElementById('tpImportProgress'); if (prog) prog.style.display = 'block';
   var done = 0, errors = 0, errList = [];
+  // Import-Kennung: alle Spieler dieses Imports bekommen denselben Zeitstempel. Darüber
+  // lassen sie sich später in der Teilnehmerliste filtern (Filter „Import").
+  var importBatch = new Date().toISOString();
+  var intakeColsMissing = false;
   for (var k = 0; k < idxs.length; k++) {
     var rec = Object.assign({}, tpCandidates[idxs[k]]);
     rec.event_id = currentEventId;
     if (!rec.role) rec.role = 'Player';
     rec.confirm_status = 'confirmed'; // Admin-Import: kein Double-Opt-In nötig
+    if (!intakeColsMissing) { rec.import_batch = importBatch; rec.entry_source = 'import'; rec.entry_date = importBatch; }
     var r = await db.from('participants').insert(rec);
+    // Fallback, falls die SQL-Migration noch nicht ausgeführt wurde
+    if (r.error && /import_batch|entry_source|entry_date/.test(r.error.message || '')) {
+      intakeColsMissing = true;
+      delete rec.import_batch; delete rec.entry_source; delete rec.entry_date;
+      r = await db.from('participants').insert(rec);
+    }
     if (r.error) { errors++; errList.push((rec.lastname||'') + ', ' + (rec.firstname||'') + ': ' + r.error.message); }
     else done++;
     if (prog) prog.textContent = (done+errors) + ' / ' + idxs.length + ' verarbeitet…';
   }
   if (btn) { btn.disabled = false; btn.textContent = '✅ Ausgewählte importieren'; }
-  if (prog) prog.innerHTML = errors === 0
+  var showBtn = (done > 0 && !intakeColsMissing)
+    ? ' <button class="btn primary" style="font-size:12px;margin-left:8px" data-batch="' + importBatch + '" onclick="showImportBatchInParticipants(this.dataset.batch)">→ In Teilnehmerliste anzeigen</button>'
+    : '';
+  var migrationHint = intakeColsMissing
+    ? '<br><small style="color:var(--amber)">⚠️ Import-Kennung nicht gespeichert – bitte SQL-Migration sql-eingangsdatum-import.sql ausführen.</small>'
+    : '';
+  if (prog) prog.innerHTML = (errors === 0
     ? '<span style="color:var(--green)">Import erfolgreich: ' + done + ' Teilnehmer importiert.</span>'
-    : '<span style="color:var(--amber)">' + done + ' importiert, ' + errors + ' Fehler.</span><br><small>' + errList.slice(0,5).join('<br>') + '</small>';
+    : '<span style="color:var(--amber)">' + done + ' importiert, ' + errors + ' Fehler.</span><br><small>' + errList.slice(0,5).join('<br>') + '</small>')
+    + showBtn + migrationHint;
   toast(done + ' Teilnehmer importiert');
   if (tpLastRows) await buildTpCandidates(tpLastRows);
 }

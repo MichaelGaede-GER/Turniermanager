@@ -2078,6 +2078,7 @@ async function submitRegistration() {
     row.confirm_token  = randomToken();
     row.withdraw_token = randomToken();
     row.confirm_status = 'unconfirmed';
+    row.entry_source = 'self'; // Eingang: selbst registriert (Eingangsdatum setzt die Datenbank)
   }
 
   // Re-check room capacity right before insert (best-effort, not a hard lock)
