@@ -6607,6 +6607,7 @@ async function loadRoomPartnerData() {
   }
   roomPartnerData = r.data || [];
   buildRoomPartnerMap(roomPartnerData);
+  buildRoomMateMap(roomPartnerData);
   return roomPartnerData;
 }
 
@@ -6650,22 +6651,47 @@ function buildRoomPartnerMap(list) {
   });
 }
 
+// Wer liegt laut Zimmer-Nr. tatsächlich im selben Zimmer? Nur für die Anzeige, unabhängig von
+// der Gruppenanmeldung (z.B. von Hand zugewiesen oder einzeln angemeldet).
+var roomMateMap = {};
+function buildRoomMateMap(list) {
+  roomMateMap = {};
+  var norm = function(s) { return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+  var by = {};
+  list.forEach(function(p) {
+    var r = norm(p.room_number);
+    if (r && !rpIsOut(p) && p.room_type !== 'Warteliste') (by[r] = by[r] || []).push(p);
+  });
+  Object.keys(by).forEach(function(r) {
+    by[r].forEach(function(p) {
+      var mates = by[r].filter(function(o) {
+        if (o.id === p.id || norm(rpName(o)) === norm(rpName(p))) return false; // doppelt erfasste Person ist kein Partner
+        if (p.hotel && o.hotel && norm(p.hotel) !== norm(o.hotel)) return false;
+        // gleiches Zimmer nacheinander belegt = keine Zimmerpartner
+        return !(p.checkin && p.checkout && o.checkin && o.checkout && (p.checkout <= o.checkin || o.checkout <= p.checkin));
+      });
+      if (mates.length) roomMateMap[p.id] = mates;
+    });
+  });
+}
+
 // Badge in der Teilnehmerliste: Zimmerpartner + Hinweise (anderes Zimmer / Daten abweichend)
 function roomPartnerBadgeHtml(p) {
-  var partners = roomPartnerMap[p.id];
-  if (!partners || !partners.length) return '';
+  var booked = roomPartnerMap[p.id] || [];
+  var partners = booked.concat((roomMateMap[p.id] || []).filter(function(o) { return !booked.some(function(b) { return b.id === o.id; }); }));
+  if (!partners.length) return '';
   var warn = [];
   var names = partners.map(function(o) {
     var out = rpIsOut(o);
     if (!out && !rpIsOut(p)) {
       if (rpDatesDiffer(p, o)) warn.push('Check-in/out abweichend: ' + rpName(o) + ' ' + rpDateStr(o) + ' (hier ' + rpDateStr(p) + ')');
-      if (p.room_number && o.room_number && (o.room_number !== p.room_number || (o.hotel || '') !== (p.hotel || ''))) warn.push(rpName(o) + ' ist in Zimmer ' + o.room_number);
+      if (booked.indexOf(o) >= 0 && p.room_number && o.room_number && (o.room_number !== p.room_number || (o.hotel || '') !== (p.hotel || ''))) warn.push(rpName(o) + ' ist in Zimmer ' + o.room_number);
       if (p.room_number && !o.room_number) warn.push(rpName(o) + ' hat noch kein Zimmer');
     }
     return '<span data-id="' + o.id + '" onclick="editEntry(this.dataset.id)" style="cursor:pointer;text-decoration:underline' + (out ? ';text-decoration:line-through;opacity:.7' : '') + '" title="' + (out ? 'Abgesagt – ' : '') + 'Zimmerpartner öffnen">' + esc(rpName(o)) + '</span>';
   }).join(', ');
   var bg = warn.length ? '#ef9f27' : '#7e57c2';
-  return '<div style="margin-top:3px"><span title="' + esc(warn.length ? warn.join('\n') : 'Zimmerpartner aus der Gruppenanmeldung') + '" style="display:inline-block;background:' + bg
+  return '<div style="margin-top:3px"><span title="' + esc(warn.length ? warn.join('\n') : booked.length ? 'Zimmerpartner aus der Gruppenanmeldung' : 'Im selben Zimmer eingetragen (' + (p.room_number || '') + ')') + '" style="display:inline-block;background:' + bg
     + ';color:#fff;border-radius:10px;font-size:9px;padding:1px 6px;font-weight:700;white-space:normal;line-height:1.5">'
     + (warn.length ? '⚠ ' : '') + '🛏 Zimmer mit: ' + names + '</span></div>';
 }
@@ -7509,7 +7535,7 @@ async function loadParticipants() {
     });
   }
 
-  try { await loadRoomPartnerData(); } catch (e) { roomPartnerMap = {}; }
+  try { await loadRoomPartnerData(); } catch (e) { roomPartnerMap = {}; roomMateMap = {}; }
   try { await refreshDuplicates(); } catch (e) { console.warn('Duplikat-Prüfung', e); _dupGroups = {}; _dupList = []; renderDupBanner(); }
 
   // Split into active and withdrawn
