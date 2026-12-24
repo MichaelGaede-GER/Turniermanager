@@ -4184,6 +4184,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
   </div>
 </div>
 
+<div class="modal-overlay" id="passAdminModal">
+  <div class="modal" style="width:520px;font-size:13px" role="dialog" aria-modal="true" aria-label="Digitaler Spielerpass">
+    <button class="modal-close" onclick="closeModal('passAdminModal')" aria-label="Schließen">×</button>
+    <div id="passAdminBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="dupMergeModal">
   <div class="modal" style="width:860px;font-size:13px" role="dialog" aria-modal="true" aria-label="Doppelte Einträge zusammenführen">
     <button class="modal-close" onclick="closeModal('dupMergeModal')" aria-label="Schließen">×</button>
@@ -5936,6 +5943,11 @@ async function handleMealQR(scannedValue) {
   } else if (s && !hasMealDay(p, s.meal, s.day)) {
     reason = fullName + ' ist für "' + (s ? s.label : mcActiveSession) + '" nicht gebucht.';
   }
+  if (!reason) {
+    var passState = await passScanState(p, matchedByLegacyEsid ? null : scanned);
+    if (passState === 'blocked') reason = 'Der Spielerpass von ' + fullName + ' ist gesperrt.';
+    else if (passState === 'old') reason = 'Alter QR-Code. ' + fullName + ' hat einen neuen Pass bekommen.';
+  }
   if (reason) {
     if (navigator.vibrate) navigator.vibrate([200,100,200,100,400]);
     hideMealResults();
@@ -6930,7 +6942,7 @@ async function sendParticipantConfirmation(id, opts) {
   var p = pr.data;
   if (!p.email || !p.email.trim()) { if (!opts.bulk) toast('⚠ Keine E-Mail-Adresse hinterlegt – Versand nicht möglich.'); return false; }
 
-  if (!opts.bulk && !confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\nDie Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link.')) return false;
+  if (!opts.bulk && !confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\nDie Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link sowie den Link zum digitalen Spielerpass.')) return false;
 
   // Land mit Verbands-Bestätigungspflicht? (Einstellungen → Verbands-Zusatzmails)
   await _loadFederationRules();
@@ -7019,7 +7031,13 @@ async function sendParticipantConfirmation(id, opts) {
   var summary = _s.join('\n').replace(/^\n/, '');
 
   try {
+    var passInfo = null;
+    try { passInfo = await passAdmin(id, 'get'); } catch (e) { console.warn('Pass-Link', e); }
+    var hasPass = !!(passInfo && !passInfo.blocked);
     await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, ADMIN_EMAILJS_TEMPLATE_ID, {
+      has_pass: hasPass,
+      passes: hasPass ? [{ name: ((p.firstname || '') + ' ' + (p.lastname || '')).trim(), url: passUrlOf(passInfo) }] : [],
+      pass_device_limit: hasPass ? String(passInfo.limit) : '',
       withdrawal_policy: '',
       to_email: p.email,
       to_name: ((p.firstname || '') + ' ' + (p.lastname || '')).trim(),
@@ -7538,6 +7556,8 @@ async function loadParticipants() {
   try { await loadRoomPartnerData(); } catch (e) { roomPartnerMap = {}; roomMateMap = {}; }
   try { await refreshDuplicates(); } catch (e) { console.warn('Duplikat-Prüfung', e); _dupGroups = {}; _dupList = []; renderDupBanner(); }
 
+  await loadPassFlags();
+
   // Split into active and withdrawn
   var withdrawn = rows.filter(function(p){ return p.withdraw === 'Ja'; });
   var active = rows.filter(function(p){ return p.withdraw !== 'Ja'; });
@@ -7592,7 +7612,7 @@ async function loadParticipants() {
     var vb = '<button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="generateEventpass(this.dataset.id)">Pass</button>';
     var certBtn = '<button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="generateCertificate(this.dataset.id)" title="Certificate of Participation erstellen">🎓</button>';
     var sendBtns = '<button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="sendPassWhatsApp(this.dataset.id)" title="Per WhatsApp senden">📲</button>'
-      + ' <button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="sendPassEmail(this.dataset.id)" title="Per E-Mail senden">✉️</button>'
+      + ' <button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="sendPassEmail(this.dataset.id)" title="Per E-Mail senden">✉️</button> ' + passButtonHtml(p, '11px;padding:3px 6px')
       + (p.digital_pass_sent_at ? ' <span style="font-size:12px;color:var(--green)" title="Digitaler Pass gesendet am '+new Date(p.digital_pass_sent_at).toLocaleString('de-DE')+'">✅</span>' : '');
     var db2 = '<button class="btn danger" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" data-name="'+p.lastname+', '+p.firstname+'" onclick="deleteParticipant(this.dataset.id, this.dataset.name)">🗑</button>';
     return '<tr' + confirmRowAttr(p) + '>'
@@ -12939,6 +12959,10 @@ async function dmMoveChildren(from, to, moved, eventId) {
     var d = await dmMust(db.from(t).update(up).in('id', ids).select('id'), t);
     if (!d || d.length !== ids.length) throw new Error(t + ': nicht alle Zeilen konnten übernommen werden');
   }
+  // Digitaler Pass: Link aus der Registrierungsmail weiter gültig halten, wenn "to" noch keinen Pass hat
+  var pm = await db.rpc('admin_pass_move', { p_from: from, p_to: to });
+  if (pm.error && !passSqlMissing(pm.error)) throw new Error('Spielerpass: ' + pm.error.message);
+  if (pm.data === true) moved.push({ pass: true });
   // Shuttle: ist K schon auf demselben Slot gebucht, entfällt die doppelte Buchung
   var sb = await db.from('shuttle_bookings').select('slot_id,participant_id').in('participant_id', [from, to]);
   if (sb.error && !dmTableMissing(sb.error)) throw new Error('shuttle_bookings: ' + sb.error.message);
@@ -12967,7 +12991,8 @@ async function dmMoveChildren(from, to, moved, eventId) {
 async function dmMoveBack(moved, from, to) { // from = K, to = R
   for (var i = moved.length - 1; i >= 0; i--) {
     var s = moved[i];
-    if (s.table) { var up = {}; up[s.col] = to; await dmMust(db.from(s.table).update(up).in('id', s.ids), s.table); }
+    if (s.pass) await dmMust(db.rpc('admin_pass_move', { p_from: from, p_to: to }), 'Spielerpass');
+    else if (s.table) { var up = {}; up[s.col] = to; await dmMust(db.from(s.table).update(up).in('id', s.ids), s.table); }
     else if (s.balance) await dmMust(db.from('payments').delete().eq('id', s.balance), 'Ausgleichsbuchung');
     else if (s.shuttle) {
       if (s.dup) await dmMust(db.from('shuttle_bookings').insert({ slot_id: s.shuttle, participant_id: to }), 'Shuttle');
@@ -16305,6 +16330,81 @@ async function calcAgeCheck() {
 // menu with WhatsApp/E-Mail/Copy-Link if the Web Share API isn't available (desktop).
 // Builds the personalized pass message + link for a participant (shared by the
 // WhatsApp/E-Mail send actions below).
+// ---------- Digitaler Spielerpass: Link, Geräte, Sperren (Funktionen aus sql-spielerpass-1-einrichten.sql) ----------
+var _passFlags = {};   // participantId -> { blocked, denied }
+var _pa = null;        // offener Dialog
+async function passAdmin(id, action) {
+  var r = await db.rpc('admin_pass', { p_id: id, p_action: action });
+  if (r.error) throw r.error;
+  return r.data;
+}
+function passUrlOf(info) { return _adminBaseUrl() + 'digital-pass.html?p=' + info.token; }
+function passSqlMissing(e) { return !!e && (e.code === 'PGRST202' || e.code === '42883' || /could not find the function/i.test(e.message || '')); }
+async function loadPassFlags() {
+  _passFlags = {};
+  try {
+    var r = await db.rpc('admin_pass_overview', { p_event: currentEventId || null });
+    if (!r.error) (r.data || []).forEach(function(x) { _passFlags[x.id] = x; });
+  } catch (e) { console.warn('Pass-Übersicht', e); }
+}
+function passButtonHtml(p, size) {
+  var f = _passFlags[p.id] || {};
+  var hint = f.blocked ? 'Pass ist gesperrt' : f.denied ? f.denied + ' abgewiesene Geräte: Link vermutlich weitergegeben' : 'Digitalen Pass verwalten: Geräte, neuer Link, sperren';
+  var col = f.blocked ? 'var(--red)' : f.denied ? 'var(--amber)' : '';
+  return '<button class="btn" style="font-size:' + size + (col ? ';border-color:' + col + ';color:' + col : '') + '" data-id="' + p.id + '" onclick="openPassAdmin(this.dataset.id)" title="' + hint + '">' + (f.blocked ? '⛔' : '🔐') + (f.denied && !f.blocked ? ' ' + f.denied : '') + '</button>';
+}
+async function passScanState(p, qr) {
+  try {
+    var r = await db.rpc('admin_pass_scan', { p_id: p.id, p_qr: qr === null ? (p.qr_token || '') : qr });
+    return r.error ? 'ok' : r.data;
+  } catch (e) { return 'ok'; }
+}
+async function openPassAdmin(id) {
+  try {
+    var pr = await db.from('participants').select('id,firstname,lastname,email,digital_pass_sent_at,confirm_status,dob').eq('id', id).single();
+    if (pr.error || !pr.data) throw (pr.error || new Error('Teilnehmer nicht gefunden'));
+    _pa = { p: pr.data, info: await passAdmin(id, 'get') };
+    renderPassAdmin();
+    document.getElementById('passAdminModal').classList.add('open');
+  } catch (e) { toast(passSqlMissing(e) ? '⚠️ Bitte zuerst sql-spielerpass-1-einrichten.sql in Supabase ausführen' : 'Fehler: ' + (e.message || e)); }
+}
+function renderPassAdmin() {
+  var p = _pa.p, i = _pa.info, write = canWrite('participants');
+  function row(l, v, c) { return '<div style="display:flex;justify-content:space-between;gap:16px;padding:5px 0"><span style="color:var(--text2)">' + l + '</span><strong' + (c ? ' style="color:' + c + '"' : '') + '>' + v + '</strong></div>'; }
+  function act(a, label, cls, sub) { return '<button class="btn ' + cls + '" style="width:100%;min-height:40px;margin-top:12px;font-size:13px" onclick="passAdminDo(\'' + a + '\')">' + label + '</button><div style="color:var(--text2);margin-top:4px">' + sub + '</div>'; }
+  var unconf = p.confirm_status === 'unconfirmed';
+  document.getElementById('passAdminBody').innerHTML = '<h2 style="margin-bottom:2px;padding-right:30px">Digitaler Spielerpass</h2><p style="color:var(--text2);margin-bottom:14px">' + esc(p.lastname + ', ' + p.firstname) + '</p>'
+    + '<div style="padding:10px 14px;background:var(--bg2);border-radius:8px">'
+    + row('Status', i.blocked ? 'Gesperrt' : unconf ? 'Wartet auf Bestätigung' : 'Aktiv', i.blocked ? 'var(--red)' : unconf ? 'var(--amber)' : 'var(--green)')
+    + row('Zuletzt gesendet', p.digital_pass_sent_at ? fmtDateTimeDe(p.digital_pass_sent_at) : 'noch nicht einzeln gesendet')
+    + row('Geräte', i.active + ' von ' + i.limit) + '</div>'
+    + (i.denied ? '<div style="margin-top:12px;padding:10px 14px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px"><strong style="color:var(--amber)">' + i.denied + (i.denied === 1 ? ' weiteres Gerät' : ' weitere Geräte') + ' abgewiesen</strong><br>Zuletzt am ' + fmtDateTimeDe(i.last_denied) + '. Der Link wurde vermutlich weitergegeben.</div>' : '')
+    + (p.dob ? '' : '<div style="margin-top:12px;color:var(--amber)">Kein Geburtsdatum erfasst. Der Pass öffnet sich daher ohne Abfrage, das Geräte-Limit gilt trotzdem.</div>')
+    + (write ? act('reset', 'Geräte zurücksetzen', '', 'Für ein neues Handy. Der Link bleibt gleich.')
+      + act('renew', 'Neuen Link ausstellen', 'primary', 'Alter Link und alter QR-Code gelten sofort nicht mehr, auch auf dem gedruckten Pass. Danach den neuen Link senden.')
+      + (i.blocked ? act('unblock', 'Pass wieder freigeben', '', 'Link und QR-Code funktionieren wieder.') : act('block', 'Pass sperren', 'danger', 'Pass und QR-Code funktionieren nicht mehr, bis du sie wieder freigibst.'))
+      + '<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px"><label for="passLimitSel">Geräte pro Pass (gilt für alle)</label><select id="passLimitSel" onchange="savePassLimit(this.value)">'
+      + [1,2,3,4,5].map(function(n) { return '<option' + (n === i.limit ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' : '')
+    + (i.blocked ? '' : '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn" onclick="copyPassLink()">🔗 Link kopieren</button><button class="btn" onclick="sendPassWhatsApp(_pa.p.id)">📲 WhatsApp</button><button class="btn" onclick="sendPassEmail(_pa.p.id)">✉️ E-Mail</button></div>');
+}
+async function passAdminDo(action) {
+  var name = _pa.p.firstname + ' ' + _pa.p.lastname;
+  if (action === 'renew' && !confirm('Neuen Link für ' + name + ' ausstellen?\n\nDer alte Link, der alte QR-Code und ein schon gedruckter Pass gelten dann nicht mehr.')) return;
+  if (action === 'block' && !confirm('Pass von ' + name + ' sperren?')) return;
+  try { _pa.info = await passAdmin(_pa.p.id, action); } catch (e) { toast('Fehler: ' + (e.message || e)); return; }
+  renderPassAdmin();
+  toast({ reset: 'Geräte zurückgesetzt', renew: 'Neuer Link ausgestellt, bitte jetzt senden', block: 'Pass gesperrt', unblock: 'Pass wieder freigegeben' }[action]);
+  if (currentPage === 'participants') loadParticipants().catch(function(e) { console.warn(e); });
+}
+async function savePassLimit(v) {
+  var r = await db.from('app_settings').upsert({ key: 'pass_device_limit', value: String(v) });
+  if (r.error) { toast('Fehler: ' + r.error.message); return; }
+  _pa.info.limit = parseInt(v, 10); renderPassAdmin(); toast('Gilt ab sofort für alle Pässe');
+}
+async function copyPassLink() {
+  try { await navigator.clipboard.writeText(passUrlOf(_pa.info)); toast('Link kopiert'); } catch (e) { prompt('Link kopieren:', passUrlOf(_pa.info)); }
+}
+
 async function buildPassMessage(participantId) {
   var pr = await db.from('participants').select('firstname,lastname,mobile,email,event_id').eq('id', participantId).single();
   var p = pr.data;
@@ -16321,11 +16421,16 @@ async function buildPassMessage(participantId) {
   var dateFrom = fmtDate(ev && ev.date_from);
   var dateTo = fmtDate(ev && ev.date_to);
 
-  var passUrl = window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'digital-pass.html?id=' + participantId;
+  var info = null;
+  try { info = await passAdmin(participantId, 'get'); } catch (e) { console.warn('Pass-Link', e); }
+  if (info && info.blocked) { toast('⛔ Dieser Pass ist gesperrt. Bitte zuerst unter 🔐 freigeben.'); return null; }
+  // Ohne Pass-SQL (noch nicht eingerichtet) gilt weiter der bisherige Link
+  var passUrl = info ? passUrlOf(info) : _adminBaseUrl() + 'digital-pass.html?id=' + participantId;
   var text = 'Dear ' + (p.firstname || '') + ',\n\n'
     + 'We are delighted to welcome you to our tournament "' + tournamentName + '"' + (city ? ' in ' + city : '') + (dateFrom ? ' from ' + dateFrom + ' to ' + dateTo : '') + '.\n\n'
     + 'As our event is managed digitally, your personal event pass is now available for download or web view:\n\n'
     + 'YOUR EVENT PASS: ' + passUrl + '\n\n'
+    + 'This link is personal. Please do not share or forward it.' + (info ? ' It works on ' + info.limit + ' device(s) only, and you will be asked for your date of birth once.' : '') + '\n\n'
     + 'Kind regards,\nMichael Gäde';
 
   return { p: p, text: text, passUrl: passUrl };
@@ -21203,7 +21308,7 @@ async function loadIdCards() {
         + '<button class="btn" style="font-size:10px;padding:2px 8px" data-id="'+p.id+'" onclick="generateEventpass(this.dataset.id)">Pass</button> '
         + '<button class="btn" style="font-size:10px;padding:2px 8px" data-id="'+p.id+'" onclick="generateCertificate(this.dataset.id)" title="Certificate of Participation erstellen">🎓 Zertifikat</button> '
         + '<button class="btn" style="font-size:10px;padding:2px 8px" data-id="'+p.id+'" onclick="sendPassWhatsApp(this.dataset.id)" title="Per WhatsApp senden">📲</button> '
-        + '<button class="btn" style="font-size:10px;padding:2px 8px" data-id="'+p.id+'" onclick="sendPassEmail(this.dataset.id)" title="Per E-Mail senden">✉️</button> '
+        + '<button class="btn" style="font-size:10px;padding:2px 8px" data-id="'+p.id+'" onclick="sendPassEmail(this.dataset.id)" title="Per E-Mail senden">✉️</button> ' + passButtonHtml(p, '10px;padding:2px 8px') + ' '
         + '<button class="btn" style="font-size:10px;padding:2px 8px'+(p.pass_note?';border-color:var(--blue);color:var(--blue)':'')+'" data-id="'+p.id+'" onclick="openPassNoteModal(this.dataset.id)" title="'+(p.pass_note?'Zusatzinfo bearbeiten':'Zusatzinfo für Pass hinzufügen')+'">📝</button>'
         + (p.digital_pass_sent_at ? ' <span style="font-size:12px;color:var(--green)" title="Digitaler Pass gesendet am '+new Date(p.digital_pass_sent_at).toLocaleString('de-DE')+'">✅</span>' : '')
         + '</td>'

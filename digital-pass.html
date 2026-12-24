@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Digital Pass</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -112,6 +114,16 @@
   .card { position: relative; }
   .sponsors-section { margin-top: 22px; padding-top: 16px; border-top: 1px solid #eee; display: flex; gap: 14px; align-items: center; justify-content: center; width: 100%; }
   .sponsors-section img { flex: 1 1 0; width: 100%; min-width: 0; height: 64px; object-fit: contain; }
+  .gate { padding: 28px 24px; text-align: left; font-size: 16px; line-height: 1.5; display: flex; flex-direction: column; gap: 16px; }
+  .gate h1 { font-size: 23px; line-height: 1.25; }
+  .gate p { color: #4d5564; }
+  .gate label { font-weight: 600; display: block; margin-bottom: 6px; }
+  .gate input { width: 100%; height: 50px; padding: 0 14px; border: 1px solid #7b8494; border-radius: 10px; font: inherit; color: #1a1d23; background: #fff; }
+  .gate .cta { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; border: 0; border-radius: 10px; background: #185FA5; color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .gate .cta:disabled { opacity: .6; }
+  .gate .note, .personal-note { padding: 12px 14px; border-radius: 10px; background: #fff4dc; color: #5c3b00; font-size: 14px; }
+  .gate .err { color: #9c2f1f; font-weight: 600; }
+  .personal-note { margin-top: 18px; line-height: 1.45; }
   .state-box { max-width: 380px; width: 100%; background: #1a1d23; border-radius: 16px; padding: 40px 24px; text-align: center; }
   .state-box p { font-size: 14px; color: #9aa3b2; }
 </style>
@@ -120,6 +132,15 @@
 
 <div id="loadingState" class="state-box"><p>Loading pass…</p></div>
 <div id="errorState" class="state-box" style="display:none"><p id="errorText">Pass not found.</p></div>
+
+<div class="card" id="gateCard" style="display:none">
+  <div class="lang-switch">
+    <button id="gateBtnDe" onclick="setLang('de')">DE</button>
+    <button id="gateBtnEn" onclick="setLang('en')">EN</button>
+  </div>
+  <div class="card-top" style="min-height:84px;display:flex;align-items:center;justify-content:center"><div class="ev-name" id="gateEvent" style="padding:0 50px"></div></div>
+  <div class="white-panel" style="padding:0"><div class="gate" id="gateBody"></div></div>
+</div>
 
 <div class="card" id="passCard" style="display:none">
   <div class="update-banner" id="updateBanner" style="display:none" onclick="dismissUpdateBanner()">🆕 <span id="updateBannerText">Neuer Eintrag</span></div>
@@ -150,6 +171,7 @@
       <img id="qrImg" alt="QR Code" />
       <div class="qr-hint" id="qrHint">Show this at meal check-in</div>
     </div>
+    <div class="personal-note"><strong id="personalNoteName"></strong><br><span id="personalNoteText"></span></div>
 
     <div class="meal-section" id="mealSection" style="display:none">
       <h3 id="lbl_mealpackage">Meal Package</h3>
@@ -207,6 +229,18 @@ var I18N = {
     qr_meal_hint: 'Beim Check-in zu den Mahlzeiten vorzeigen',
     qr_memberid_hint: 'Das ist deine Mitgliedsnummer',
     gender_female: 'Weiblich', gender_male: 'Männlich', gender_unknown: '–',
+    g_title: 'Spielerpass öffnen', g_text: 'Gib einmal das Geburtsdatum der Person ein. Danach öffnet sich der Pass auf diesem Gerät direkt.',
+    g_text_nodob: 'Schalte den Pass einmal für dieses Gerät frei. Danach öffnet er sich direkt.',
+    g_dob: 'Geburtsdatum', g_btn: 'Auf diesem Gerät verwenden', g_wait: 'Bitte warten…',
+    g_note: 'Bitte teile diesen Link nicht.', g_limit: 'Der Pass funktioniert auf höchstens {n} Gerät(en). Das ist Gerät {i} von {n}.',
+    g_wrong: 'Das Geburtsdatum passt nicht zu diesem Pass.', g_missing: 'Bitte das Geburtsdatum eingeben.',
+    g_locked: 'Zu viele Versuche. Bitte in 15 Minuten noch einmal versuchen.', g_error: 'Keine Verbindung. Bitte noch einmal versuchen.',
+    b_limit_t: 'Dieser Pass wird schon verwendet', b_limit: 'Er ist bereits auf {n} Gerät(en) aktiv. Neues Handy? Der Veranstalter kann den Pass wieder freigeben.',
+    b_blocked_t: 'Dieser Pass ist gesperrt', b_blocked: 'Bitte wende dich an den Veranstalter.',
+    b_unconfirmed_t: 'Anmeldung noch nicht bestätigt', b_unconfirmed: 'Bitte klicke zuerst auf den Bestätigungslink in deiner E-Mail. Danach öffnet sich der Pass.',
+    b_withdrawn_t: 'Anmeldung zurückgezogen', b_withdrawn: 'Für diese Anmeldung gibt es keinen aktiven Pass.',
+    b_storage_t: 'Pass kann nicht geöffnet werden', b_storage: 'Dein Browser erlaubt kein Speichern. Bitte öffne den Link im normalen Browser, nicht im privaten Modus.',
+    b_contact: 'Veranstalter kontaktieren', pn_name: 'Persönlicher Pass von', pn_text: 'Bitte teile weder den Link noch einen Screenshot.',
     loading: 'Pass wird geladen…',
     no_pass_id: 'Keine Pass-ID angegeben.',
     pass_not_found: 'Pass nicht gefunden. Bitte kontaktiere den Veranstalter.'
@@ -223,6 +257,18 @@ var I18N = {
     qr_meal_hint: 'Show this at meal check-in',
     qr_memberid_hint: 'This is your Member ID',
     gender_female: 'Female', gender_male: 'Male', gender_unknown: '–',
+    g_title: 'Open player pass', g_text: "Enter the pass holder's date of birth once. After that the pass opens directly on this device.",
+    g_text_nodob: 'Activate the pass once for this device. After that it opens directly.',
+    g_dob: 'Date of birth', g_btn: 'Use on this device', g_wait: 'Please wait…',
+    g_note: 'Do not share this link.', g_limit: 'The pass works on {n} device(s) only. This is device {i} of {n}.',
+    g_wrong: 'The date of birth does not match this pass.', g_missing: 'Please enter the date of birth.',
+    g_locked: 'Too many attempts. Please try again in 15 minutes.', g_error: 'No connection. Please try again.',
+    b_limit_t: 'This pass is already in use', b_limit: 'It is active on {n} device(s). Got a new phone? The organizer can release your pass.',
+    b_blocked_t: 'This pass is blocked', b_blocked: 'Please contact the organizer.',
+    b_unconfirmed_t: 'Registration not confirmed yet', b_unconfirmed: 'Please click the confirmation link in your email first. After that the pass will open.',
+    b_withdrawn_t: 'Registration withdrawn', b_withdrawn: 'There is no active pass for this registration.',
+    b_storage_t: 'The pass cannot be opened', b_storage: 'Your browser does not allow saving. Please open the link in your normal browser, not in private mode.',
+    b_contact: 'Contact the organizer', pn_name: 'Personal pass of', pn_text: 'Do not share the link or a screenshot.',
     loading: 'Loading pass…',
     no_pass_id: 'No pass ID provided.',
     pass_not_found: 'Pass not found. Please contact the organizer.'
@@ -234,6 +280,9 @@ function setLang(lang) {
   LANG = lang;
   document.getElementById('langBtnDe').classList.toggle('active', lang === 'de');
   document.getElementById('langBtnEn').classList.toggle('active', lang === 'en');
+  document.getElementById('gateBtnDe').classList.toggle('active', lang === 'de');
+  document.getElementById('gateBtnEn').classList.toggle('active', lang === 'en');
+  renderGate();
   applyTranslations();
 }
 
@@ -250,6 +299,8 @@ function applyTranslations() {
 
   var p = currentParticipant;
   if (p) {
+    document.getElementById('personalNoteName').textContent = t('pn_name') + ' ' + (p.firstname || '') + ' ' + (p.lastname || '');
+    document.getElementById('personalNoteText').textContent = t('pn_text');
     document.getElementById('pGender').textContent = (p.gender === 'Weiblich') ? t('gender_female') : (p.gender === 'Männlich') ? t('gender_male') : t('gender_unknown');
     var activeMeals = PASS_MEALS.filter(function(m) { return p[m.key] === 'Ja'; });
     document.getElementById('qrHint').textContent = activeMeals.length ? t('qr_meal_hint') : t('qr_memberid_hint');
@@ -392,19 +443,97 @@ function showError(msg) {
   document.getElementById('errorText').textContent = msg;
 }
 
+// ---------- Freischaltung: Geburtsdatum + begrenzte Geräte ----------
+var gate = null, gateErr = '', gateEventLoaded = null;
+var passKey = '';
+
+// Zufälliger Schlüssel dieses Geräts. Auf dem Server liegt nur dessen Prüfsumme.
+function deviceKey() {
+  try {
+    var k = localStorage.getItem('passDeviceKey');
+    if (!k) {
+      var b = new Uint8Array(24); crypto.getRandomValues(b);
+      k = Array.from(b).map(function(x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      localStorage.setItem('passDeviceKey', k);
+      if (localStorage.getItem('passDeviceKey') !== k) return null;
+    }
+    return k;
+  } catch (e) { return null; }
+}
+function fill(key) { return t(key).replace(/\{n\}/g, gate.device_limit || 2).replace(/\{i\}/g, gate.device_no || 1); }
+function organizerLink() {
+  var num = String((passLinks && passLinks.whatsapp) || '').replace(/[^\d+]/g, '').replace(/^\+|^00/, '').replace(/\D/g, '');
+  return num ? '<a class="cta" target="_blank" rel="noopener" href="https://wa.me/' + num + '">' + t('b_contact') + '</a>' : '';
+}
+function renderGate() {
+  if (!gate) return;
+  var box = document.getElementById('gateBody'), st = gate.state;
+  document.getElementById('loadingState').style.display = 'none';
+  document.getElementById('gateCard').style.display = 'block';
+  if (st === 'activate' || st === 'wrong_dob' || st === 'locked') {
+    var old = document.getElementById('gateDob'), val = old ? old.value : '';
+    box.innerHTML = '<h1>' + t('g_title') + '</h1><p>' + t(gate.ask_dob ? 'g_text' : 'g_text_nodob') + '</p>'
+      + (gate.ask_dob ? '<div><label for="gateDob">' + t('g_dob') + '</label><input type="date" id="gateDob" autocomplete="bday" min="1920-01-01"></div>' : '')
+      + (gateErr ? '<div class="err" role="alert">' + t(gateErr) + '</div>' : '')
+      + '<button class="cta" id="gateGo" onclick="activatePass()">' + t('g_btn') + '</button>'
+      + '<div class="note"><strong>' + t('g_note') + '</strong> ' + fill('g_limit') + '</div>';
+    if (val && document.getElementById('gateDob')) document.getElementById('gateDob').value = val;
+  } else {
+    var help = st === 'limit' || st === 'blocked' || st === 'withdrawn';
+    box.innerHTML = '<h1>' + t('b_' + st + '_t') + '</h1><p>' + fill('b_' + st) + '</p>' + (help ? organizerLink() : '');
+  }
+}
+async function openPass(dob, activate) {
+  var r = await db.rpc('pub_open_pass', { p_key: passKey, p_device: deviceKey(), p_dob: dob || null, p_activate: !!activate });
+  if (r.error || !r.data) throw (r.error || new Error('empty'));
+  return r.data;
+}
+async function activatePass() {
+  var f = document.getElementById('gateDob'), btn = document.getElementById('gateGo');
+  if (f && !f.value) { gateErr = 'g_missing'; renderGate(); return; }
+  btn.disabled = true; btn.textContent = t('g_wait');
+  var res;
+  try { res = await openPass(f ? f.value : null, true); }
+  catch (e) { console.warn(e); gateErr = 'g_error'; renderGate(); return; }
+  if (res.state === 'ok') { gate = null; document.getElementById('gateCard').style.display = 'none'; document.getElementById('loadingState').style.display = 'block'; await showPass(res.pass); return; }
+  gateErr = res.state === 'wrong_dob' ? 'g_wrong' : res.state === 'locked' ? 'g_locked' : '';
+  gate = res; renderGate();
+}
+async function loadPassLinks(eventId) {
+  try {
+    var tlR = await db.from('app_settings').select('value').eq('key', 'tournament_links_' + eventId).limit(1);
+    var row = tlR.data && tlR.data[0];
+    if (!row) { var lg = await db.from('app_settings').select('value').eq('key', 'tournament_links').limit(1); row = lg.data && lg.data[0]; }
+    passLinks = row && row.value ? JSON.parse(row.value) : null;
+  } catch (e) { passLinks = null; }
+}
+
 async function init() {
   document.getElementById('langBtnEn').classList.add('active');
+  document.getElementById('gateBtnEn').classList.add('active');
   document.querySelector('#loadingState p').textContent = t('loading');
 
   var params = new URLSearchParams(window.location.search);
-  var id = params.get('id');
-  if (!id) { showError(t('no_pass_id')); return; }
+  // ?p= ist der geheime Pass-Link, ?id= der frühere Link (gilt, bis ein neuer ausgestellt wird)
+  passKey = params.get('p') || params.get('id') || '';
+  if (!passKey) { showError(t('no_pass_id')); return; }
+  if (!deviceKey()) { gate = { state: 'storage' }; renderGate(); return; }
 
-  // Sicherheit: abgesicherte Funktion liefert nur die Felder, die der Pass anzeigt
-  // (inkl. Foto-Fallback aus der Personendatenbank und QR-Token).
-  var pr = await db.rpc('pub_get_pass', { p_id: id });
-  var p = pr.data;
-  if (!p) { showError(t('pass_not_found')); return; }
+  var res;
+  try { res = await openPass(null, false); }
+  catch (e) { console.warn(e); showError(t('g_error')); return; }
+  if (res.state === 'not_found') { showError(t('pass_not_found')); return; }
+  if (res.state === 'ok') { await showPass(res.pass); return; }
+  gate = res;
+  if (res.event_id) {
+    var gev = await db.from('events').select('name').eq('id', res.event_id).maybeSingle();
+    document.getElementById('gateEvent').textContent = (gev.data && gev.data.name) || '';
+    await loadPassLinks(res.event_id);
+  }
+  renderGate();
+}
+
+async function showPass(p) {
   currentParticipant = p;
 
   // Photo — falls back to a gender-matched dummy photo if none is on file
@@ -564,19 +693,7 @@ async function init() {
   }
 
   // Turnier-Links (pro Event, mit Legacy-Fallback) — im Spielerpass anzeigen
-  try {
-    if (p.event_id) {
-      var tlR = await db.from('app_settings').select('value').eq('key', 'tournament_links_' + p.event_id).limit(1);
-      var tlRow = tlR.data && tlR.data[0];
-      if (!tlRow) {
-        var tlLegacy = await db.from('app_settings').select('value').eq('key', 'tournament_links').limit(1);
-        tlRow = tlLegacy.data && tlLegacy.data[0];
-      }
-      if (tlRow && tlRow.value) {
-        try { passLinks = JSON.parse(tlRow.value); } catch(e) { passLinks = null; }
-      }
-    }
-  } catch(e) { passLinks = null; }
+  if (p.event_id) await loadPassLinks(p.event_id);
   renderPassLinks();
 
   document.getElementById('loadingState').style.display = 'none';
