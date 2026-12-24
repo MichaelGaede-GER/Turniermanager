@@ -555,6 +555,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <button class="btn" onclick="syncParticipantsFromPersons()">🔄 Sync Personen-DB</button>
             <button class="btn" onclick="exportParticipantsExcel()">⬇ Excel Export</button>
             <button class="btn" onclick="printParticipants()">🖨 Liste drucken</button>
+            <button class="btn" onclick="openGroupPass()" title="Gruppenanmeldungen öffnen und jedem Mitglied einzeln den Spielerpass schicken">👥 Gruppen</button>
             <button class="btn" onclick="openMergeHistory()" title="Zusammengeführte Duplikate ansehen und rückgängig machen">🔀 Zusammenführungen</button>
             <button class="btn" onclick="bulkSetKostenlosUT()" title="Setzt bei allen Teilnehmern mit Package U oder T den Zahlungsstatus auf Kostenlos">🆓 U/T → Kostenlos</button>
           </div>
@@ -4184,6 +4185,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
   </div>
 </div>
 
+<div class="modal-overlay" id="groupPassModal">
+  <div class="modal" style="width:980px;font-size:13px" role="dialog" aria-modal="true" aria-label="Gruppe: Spielerpässe verschicken">
+    <button class="modal-close" onclick="closeGroupPass()" aria-label="Schließen">×</button>
+    <div id="groupPassBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="passAdminModal">
   <div class="modal" style="width:520px;font-size:13px" role="dialog" aria-modal="true" aria-label="Digitaler Spielerpass">
     <button class="modal-close" onclick="closeModal('passAdminModal')" aria-label="Schließen">×</button>
@@ -7031,8 +7039,9 @@ async function sendParticipantConfirmation(id, opts) {
   var summary = _s.join('\n').replace(/^\n/, '');
 
   try {
-    var passInfo = null;
-    try { passInfo = await passAdmin(id, 'get'); } catch (e) { console.warn('Pass-Link', e); }
+    var passInfo = null, passWhy = '';
+    try { passInfo = await passAdmin(id, 'get'); if (!passInfo) passWhy = 'kein Pass gefunden'; else if (passInfo.blocked) passWhy = 'Pass ist gesperrt'; }
+    catch (e) { console.warn('Pass-Link', e); passWhy = e.message || String(e); }
     var hasPass = !!(passInfo && !passInfo.blocked);
     await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, ADMIN_EMAILJS_TEMPLATE_ID, {
       has_pass: hasPass,
@@ -7057,7 +7066,8 @@ async function sendParticipantConfirmation(id, opts) {
       confirm_link: confirmLink,
       withdraw_link: withdrawLink
     });
-    if (!opts.bulk) toast('📧 E-Mail an ' + p.email + ' gesendet');
+    if (!opts.bulk) toast('📧 E-Mail an ' + p.email + ' gesendet' + (hasPass ? ', mit Pass-Link' : ''));
+    if (!opts.bulk && !hasPass) alert('Die E-Mail wurde gesendet, aber OHNE Link zum Spielerpass.\n\nGrund: ' + passWhy);
     // Versandzeitpunkt merken (Spalte confirm_mail_sent_at, siehe SQL-Update). Fehler hier
     // (z.B. Spalte noch nicht angelegt) duerfen den erfolgreichen Versand nicht ueberdecken.
     try {
@@ -7631,7 +7641,7 @@ async function loadParticipants() {
           : '<div style="width:36px;height:44px;border-radius:4px;border:1px solid var(--border);background:var(--bg2);display:flex;align-items:center;justify-content:center;font-size:18px">👤</div>')
         + '</td>'
       + '<td style="color:var(--text3);min-width:110px;white-space:normal;line-height:1.6">'
-        + '<div>' + (p.group_tp||p.id.slice(0,8))
+        + '<div>' + (p.group_tp ? '<a href="#" data-group="' + esc(p.group_tp) + '" onclick="openGroupPass(this.dataset.group);return false" title="Gruppe öffnen: Spielerpässe verschicken" style="color:var(--blue)">' + esc(p.group_tp) + '</a>' : p.id.slice(0,8))
         + (p.updated_at ? ' <span title="Zuletzt bearbeitet: '+new Date(p.updated_at).toLocaleString('de-DE')+'" style="color:var(--blue);font-size:11px;cursor:help">✏</span>' : '')
         + '</div>'
         + (p.verein ? '<div style="margin-top:2px;font-size:10px;color:var(--text3)" title="Verein">🏛 ' + p.verein + '</div>' : '')
@@ -16403,6 +16413,182 @@ async function savePassLimit(v) {
 }
 async function copyPassLink() {
   try { await navigator.clipboard.writeText(passUrlOf(_pa.info)); toast('Link kopiert'); } catch (e) { prompt('Link kopieren:', passUrlOf(_pa.info)); }
+}
+
+// ---------- Gruppe: jedem Mitglied einzeln den Spielerpass schicken ----------
+var GROUP_PASS_TPL_DEFAULT = 'template_spielerpass';
+var _gp = null; // { list: [Gruppen], code, rows, step, ev, tpl, sending, stop }
+
+async function openGroupPass(code) {
+  if (_gp && _gp.sending) { document.getElementById('groupPassModal').classList.add('open'); return; }
+  try {
+    var all = [];
+    for (var from = 0; ; from += 1000) {
+      var q = db.from('participants').select('*').not('group_tp', 'is', null).order('id').range(from, from + 999);
+      if (currentEventId) q = q.eq('event_id', currentEventId);
+      var r = await q;
+      if (r.error) throw r.error;
+      all = all.concat(r.data || []);
+      if ((r.data || []).length < 1000) break;
+    }
+    var by = {};
+    all.forEach(function(p) { var k = String(p.group_tp).trim(); if (k) (by[(p.event_id || '') + '|' + k] = by[(p.event_id || '') + '|' + k] || []).push(p); });
+    var groups = Object.keys(by).map(function(k) { return gpGroup(k, by[k]); })
+      .filter(function(g) { return g.members.length > 1 || /^GRP-/i.test(g.code) || g.code === code; })
+      .sort(function(a, b) { return a.title.localeCompare(b.title, 'de'); });
+    var tr = await db.from('app_settings').select('value').eq('key', 'pass_mail_template').limit(1);
+    await loadPassFlags();
+    _gp = { groups: groups, cur: null, step: 'list', tpl: (tr.data && tr.data[0] && tr.data[0].value) || GROUP_PASS_TPL_DEFAULT };
+    var hit = code && groups.find(function(g) { return g.code === code; });
+    if (hit) await gpSelect(hit.key, true);
+    renderGroupPass();
+    document.getElementById('groupPassModal').classList.add('open');
+  } catch (e) { toast('Fehler: ' + (e.message || e)); }
+}
+function gpMail(v) { var m = String(v || '').trim(); return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(m) ? m : ''; }
+function gpGroup(key, members) {
+  var l = members.find(function(p) { return gpMail(p.group_leader_email) || p.group_leader_lastname; }) || {};
+  var leader = { first: (l.group_leader_firstname || '').trim(), last: (l.group_leader_lastname || '').trim(), mail: gpMail(l.group_leader_email) };
+  var code = String(members[0].group_tp).trim();
+  return { key: key, code: code, leader: leader, title: leader.last ? 'Gruppe ' + leader.last : code,
+    members: members.sort(function(a, b) { return rpName(a).localeCompare(rpName(b), 'de'); }) };
+}
+// Empfänger und Status eines Mitglieds
+function gpRow(p, leader) {
+  var own = gpMail(p.email), norm = function(x) { return String(x || '').trim().toLowerCase(); };
+  var isLeader = norm(p.firstname) === norm(leader.first) && norm(p.lastname) === norm(leader.last) && !!leader.last;
+  var mail = own || leader.mail;
+  var viaLeader = !!mail && !isLeader && !!leader.mail && norm(mail) === norm(leader.mail);
+  var flag = _passFlags[p.id] || {}, st = confirmStatusOf(p), why = '';
+  if (rpIsOut(p)) why = 'Abgesagt';
+  else if (st === 'unconfirmed') why = 'Noch nicht bestätigt';
+  else if (flag.blocked) why = 'Pass gesperrt';
+  else if (!mail) why = 'Keine gültige E-Mail-Adresse';
+  return { p: p, mail: mail, viaLeader: viaLeader, why: why, sentAt: p.digital_pass_sent_at || null, on: !why && !p.digital_pass_sent_at, state: '' };
+}
+async function gpSelect(key, quiet) {
+  var g = _gp.groups.find(function(x) { return x.key === key; });
+  if (!g || _gp.sending) return;
+  _gp.cur = g; _gp.step = 'list';
+  _gp.rows = g.members.map(function(p) { return gpRow(p, g.leader); });
+  if (!quiet) renderGroupPass();
+}
+function gpToggle(i, on) { _gp.rows[i].on = on; renderGroupPass(); }
+function gpToggleAll(on) { _gp.rows.forEach(function(r) { if (!r.why) r.on = on; }); renderGroupPass(); }
+function gpStep(s) { _gp.step = s; renderGroupPass(); }
+function gpCount(n) { return n === 1 ? '1 Mail' : n + ' Mails'; }
+function closeGroupPass() {
+  if (_gp && _gp.sending && !confirm('Es werden noch Mails gesendet. Fenster schließen?\n\nDer Versand läuft weiter, solange der Turniermanager geöffnet bleibt.')) return;
+  closeModal('groupPassModal');
+}
+function renderGroupPass() {
+  var b = document.getElementById('groupPassBody'), g = _gp.cur;
+  var head = function(t, sub) { return '<h2 style="margin-bottom:2px;padding-right:30px">' + t + '</h2><p style="color:var(--text2);margin-bottom:14px">' + sub + '</p>'; };
+  if (!g) {
+    b.innerHTML = head('Gruppen', _gp.groups.length ? 'Wähle eine Gruppe, um die Spielerpässe zu verschicken.' : 'Für dieses Event gibt es noch keine Gruppenanmeldung.')
+      + (_gp.groups.length ? '<div style="overflow-x:auto"><table style="min-width:620px"><thead><tr><th>Gruppe</th><th>Code</th><th>Personen</th><th>Pass gesendet</th><th></th></tr></thead><tbody>'
+        + _gp.groups.map(function(x) {
+            var act = x.members.filter(function(p) { return !rpIsOut(p); }), sent = act.filter(function(p) { return p.digital_pass_sent_at; }).length;
+            return '<tr><td><strong>' + esc(x.title) + '</strong></td><td>' + esc(x.code) + '</td><td>' + act.length + '</td><td style="color:' + (act.length && sent === act.length ? 'var(--green)' : 'var(--text2)') + '">' + sent + ' von ' + act.length + '</td>'
+              + '<td style="text-align:right"><button class="btn primary" data-key="' + esc(x.key) + '" onclick="gpSelect(this.dataset.key)">Öffnen</button></td></tr>';
+          }).join('') + '</tbody></table></div>' : '');
+    return;
+  }
+  var sel = _gp.rows.filter(function(r) { return r.on; }), n = sel.length, may = canWrite('participants');
+  var leader = (g.leader.first + ' ' + g.leader.last).trim();
+  var box = function(bg, bd, inner) { return '<div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:14px 16px;margin-bottom:14px;background:' + bg + ';border:1px solid ' + bd + ';border-radius:8px">' + inner + '</div>'; };
+  var top = '';
+  if (_gp.sending) top = box('var(--blue-bg)', 'var(--blue)', '<div><strong style="font-size:15px">Sende ' + _gp.sending.i + ' von ' + _gp.sending.n + ' …</strong><div>Bitte den Turniermanager geöffnet lassen.</div></div><button class="btn" onclick="_gp.stop=true;this.disabled=true;this.textContent=\'Wird angehalten …\'">Anhalten</button>');
+  else if (!may) top = '';
+  else if (_gp.step === 'ask') {
+    var via = sel.filter(function(r) { return r.viaLeader; }).length, again = sel.filter(function(r) { return r.sentAt; }).length;
+    top = box('var(--amber-bg)', 'var(--amber)', '<div style="flex:1 1 380px"><strong style="font-size:15px;color:var(--amber)">' + gpCount(n) + ' jetzt einzeln senden?</strong>'
+      + (via ? '<div>' + (via === 1 ? '1 Mail geht' : via + ' Mails gehen') + ' an den Gruppenleiter, weil keine eigene Adresse erfasst ist.</div>' : '')
+      + (again ? '<div>' + (again === 1 ? '1 Person hat' : again + ' Personen haben') + ' den Pass schon einmal bekommen.</div>' : '') + '</div>'
+      + '<span style="display:flex;gap:8px"><button class="btn" onclick="gpStep(\'list\')">Abbrechen</button><button class="btn primary" onclick="gpSend()">Jetzt senden</button></span>');
+  } else {
+    var res = _gp.step === 'done' ? _gp.result : null;
+    if (res) top += box(res.fail || res.rest ? 'var(--amber-bg)' : 'var(--green-bg)', res.fail || res.rest ? 'var(--amber)' : 'var(--green)', '<div><strong style="font-size:15px">' + gpCount(res.ok) + ' gesendet' + (res.fail ? ', ' + res.fail + ' fehlgeschlagen' : '') + (res.rest ? ', ' + res.rest + ' nicht gesendet' : '') + '</strong>'
+      + (res.msg ? '<div>' + esc(res.msg) + '</div>' : '') + (res.fail || res.rest ? '<div>Die offenen Personen sind noch ausgewählt, du kannst direkt erneut senden.</div>' : '') + '</div>');
+    top += box('var(--blue-bg)', 'var(--blue)', '<div style="flex:1 1 380px"><strong style="font-size:15px">Digitale Spielerpässe verschicken</strong><div>Jede ausgewählte Person bekommt eine eigene Mail, nur mit ihrem eigenen Pass-Link.</div></div>'
+      + '<button class="btn primary" style="min-height:42px;font-size:13px;padding:0 16px"' + (n ? '' : ' disabled') + ' onclick="gpStep(\'ask\')">' + (n ? gpCount(n) + ' einzeln senden' : 'Niemand ausgewählt') + '</button>');
+  }
+  var lock = !!_gp.sending || _gp.step === 'ask' || !may, able = _gp.rows.filter(function(r) { return !r.why; });
+  b.innerHTML = (_gp.groups.length > 1 && !_gp.sending ? '<button class="btn" style="margin-bottom:10px" onclick="_gp.cur=null;renderGroupPass()">← Alle Gruppen</button>' : '')
+    + head(esc(g.title), esc(g.code) + ' · ' + g.members.length + ' Personen' + (leader ? ' · Gruppenleiter ' + esc(leader) + (g.leader.mail ? ', ' + esc(g.leader.mail) : '') : ''))
+    + top + '<div style="overflow-x:auto"><table style="min-width:780px"><thead><tr><th><input type="checkbox" aria-label="Alle auswählen"' + (able.length && able.every(function(r) { return r.on; }) ? ' checked' : '') + (lock ? ' disabled' : '') + ' onchange="gpToggleAll(this.checked)"></th><th>Name</th><th>Rolle</th><th>Mail geht an</th><th>Spielerpass</th></tr></thead><tbody>'
+    + _gp.rows.map(function(r, i) {
+        var txt = r.state === 'send' ? 'Wird gesendet …' : r.state === 'ok' ? 'Gerade gesendet' : r.state === 'fail' ? 'Fehlgeschlagen: ' + r.err : r.why || (r.sentAt ? 'Schon gesendet am ' + fmtDateTimeDe(r.sentAt) : 'Noch nicht gesendet');
+        var col = r.state === 'fail' ? 'var(--red)' : r.state === 'ok' || (!r.why && r.sentAt) ? 'var(--green)' : r.why ? 'var(--amber)' : 'var(--text2)';
+        return '<tr><td><input type="checkbox" style="width:18px;height:18px" aria-label="' + esc(rpName(r.p)) + ' auswählen"' + (r.on ? ' checked' : '') + (r.why || lock ? ' disabled' : '') + ' onchange="gpToggle(' + i + ',this.checked)"></td>'
+          + '<td><strong>' + esc(rpName(r.p)) + '</strong></td><td>' + esc(r.p.role || '–') + '</td><td>' + esc(r.mail || '–') + (r.viaLeader ? '<div style="font-size:11px;color:var(--amber)">keine eigene Adresse, geht an Gruppenleiter</div>' : '') + '</td>'
+          + '<td style="color:' + col + '">' + esc(txt) + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    + '<p style="color:var(--text2);margin-top:12px">Vorausgewählt sind alle, die ihren Pass noch nicht bekommen haben. Wer noch nicht bestätigt oder abgesagt hat, bekommt keine Mail.</p>'
+    + (may ? '<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--text2)"><label for="gpTpl">EmailJS-Vorlage</label><input type="text" id="gpTpl" maxlength="24" value="' + esc(_gp.tpl) + '"' + (lock ? ' disabled' : '') + ' onchange="gpSaveTpl(this.value)" style="width:210px"></div>' : '');
+}
+async function gpSaveTpl(v) {
+  v = String(v || '').trim() || GROUP_PASS_TPL_DEFAULT;
+  var r = await db.from('app_settings').upsert({ key: 'pass_mail_template', value: v });
+  if (r.error) { toast('Fehler: ' + r.error.message); return; }
+  _gp.tpl = v; toast('Vorlage gespeichert');
+}
+async function gpSend() {
+  if (!_gp || _gp.sending || !canWrite('participants')) return;
+  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return; }
+  var st = _gp, g = st.cur, todo = st.rows.filter(function(r) { return r.on && !r.why; });
+  if (!todo.length) return;
+  st.sending = { i: 0, n: todo.length }; st.stop = false; st.result = null;
+  var warn = function(e) { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', warn);
+  var ok = 0, fail = 0, msg = '';
+  try {
+    var ev = {};
+    if (g.members[0].event_id) { var er = await db.from('events').select('*').eq('id', g.members[0].event_id).single(); ev = er.data || {}; }
+    var start = ev.date_from ? new Date(ev.date_from).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    for (var i = 0; i < todo.length; i++) {
+      if (st.stop) { msg = 'Der Versand wurde angehalten.'; break; }
+      var r = todo[i], fatal = false;
+      st.sending.i = i + 1; r.state = 'send'; renderGroupPass();
+      try {
+        // Stand frisch prüfen: zwischenzeitlich abgesagt, gesperrt oder schon verschickt?
+        var fr = await db.from('participants').select('*').eq('id', r.p.id).single();
+        if (fr.error || !fr.data) throw new Error('Eintrag nicht mehr vorhanden');
+        var f = gpRow(fr.data, g.leader);
+        if (f.why) throw new Error(f.why);
+        if (f.sentAt && f.sentAt !== r.sentAt) { r.sentAt = f.sentAt; r.state = ''; r.on = false; continue; }
+        var info = await passAdmin(r.p.id, 'get');
+        if (!info || info.blocked) throw new Error(info ? 'Pass gesperrt' : 'Kein Pass gefunden');
+        var full = ((fr.data.firstname || '') + ' ' + (fr.data.lastname || '')).trim();
+        try {
+          await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, st.tpl, {
+            to_email: f.mail, to_name: (f.viaLeader && g.leader.first) || fr.data.firstname || full, pass_name: full,
+            event_name: ev.name || 'The tournament', start_date: start, city: ev.location || '', pass_url: passUrlOf(info), pass_device_limit: String(info.limit)
+          });
+        } catch (me) {
+          var t = (me && (me.text || me.message)) || String(me);
+          if (/template/i.test(t)) { fatal = true; t = 'Die EmailJS-Vorlage „' + st.tpl + '“ wurde nicht gefunden.'; }
+          else if (me && me.status === 426 || /quota/i.test(t)) { fatal = true; t = 'Das Monatskontingent bei EmailJS ist aufgebraucht.'; }
+          if (fatal) msg = t;
+          throw new Error(t);
+        }
+        ok++; r.state = 'ok'; r.on = false; r.sentAt = new Date().toISOString(); r.p.digital_pass_sent_at = r.sentAt;
+        var up = await db.from('participants').update({ digital_pass_sent_at: r.sentAt }).eq('id', r.p.id).select('id');
+        if (up.error || !up.data || !up.data.length) msg = 'Die Mails sind raus, der Versandstatus konnte aber nicht bei allen gespeichert werden.';
+      } catch (e) {
+        if (passSqlMissing(e)) { fatal = true; msg = 'Bitte zuerst sql-spielerpass-1-einrichten.sql in Supabase ausführen.'; }
+        fail++; r.state = 'fail'; r.err = e.message || String(e);
+      }
+      if (fatal) break;
+      if (i < todo.length - 1) await new Promise(function(res) { setTimeout(res, 1200); }); // EmailJS erlaubt höchstens 1 Mail pro Sekunde
+    }
+  } catch (e) { msg = 'Abgebrochen: ' + (e.message || e); }
+  window.removeEventListener('beforeunload', warn);
+  st.sending = null; st.step = 'done';
+  st.result = { ok: ok, fail: fail, rest: todo.filter(function(r) { return r.on && r.state !== 'fail'; }).length, msg: msg };
+  if (_gp === st) renderGroupPass();
+  if (!document.getElementById('groupPassModal').classList.contains('open')) toast(gpCount(ok) + ' gesendet' + (fail ? ', ' + fail + ' fehlgeschlagen' : ''));
+  if (currentPage === 'participants') loadParticipants().catch(function(e) { console.warn(e); });
 }
 
 async function buildPassMessage(participantId) {
