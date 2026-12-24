@@ -401,6 +401,21 @@ if (window.emailjs && EMAILJS_PUBLIC_KEY !== 'DEIN_PUBLIC_KEY') {
   emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
 }
 
+// Pass-Links für die Bestätigungsmail. Ohne Pass-SQL kommt ein leeres Ergebnis, die Mail geht dann ohne Pass raus.
+async function passMailParams(editTok, nameById) {
+  var none = { has_pass: false, passes: [], pass_device_limit: '' };
+  if (!editTok) return none;
+  try {
+    var r = await db.rpc('pub_pass_links', { p_edit_token: editTok });
+    if (r.error || !r.data) return none;
+    var base = window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'digital-pass.html?p=';
+    var passes = (r.data.links || []).filter(function(l) { return nameById[l.id]; })
+      .map(function(l) { return { name: nameById[l.id], url: base + l.token }; })
+      .sort(function(a, b) { return a.name.localeCompare(b.name); });
+    return passes.length ? { has_pass: true, passes: passes, pass_device_limit: String(r.data.limit || 2) } : none;
+  } catch (e) { return none; }
+}
+
 var selectedPackage = null;
 var ageAutoFilledFlag = false; // true if Age Category was last set automatically (not by the user)
 var eventId = null;
@@ -2154,7 +2169,11 @@ async function submitRegistration() {
       var roomTypeLabelsMail = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
       var tokenForLink = editToken || row.edit_token;
       var editLink = tokenForLink ? (window.location.origin + window.location.pathname + '?event=' + eventId + '&edit=' + tokenForLink) : '';
+      var passNames = {};
+      if (r.data && r.data.id) passNames[r.data.id] = (v('r_firstname') + ' ' + v('r_lastname')).trim();
+      var passParams = await passMailParams(tokenForLink, passNames);
       await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+        has_pass: passParams.has_pass, passes: passParams.passes, pass_device_limit: passParams.pass_device_limit,
         withdrawal_policy: withdrawalPolicyText,
         to_email: v('r_email'),
         to_name: (v('r_firstname') + ' ' + v('r_lastname')).trim(),
@@ -2207,6 +2226,6 @@ async function submitRegistration() {
 
 init();
 </script>
-<div id="appVersion" title="Version 1.0.326 · Commit 7fe13e3 · 24.12.2026 10:36" style="text-align:center;font-size:11px;color:#999;padding:16px 0 24px"><!--APP_VERSION-->v1.0.326 · 24.12.2026 10:36<!--/APP_VERSION--></div>
+<div id="appVersion" title="Version 1.0.325 · Commit 499edf3 · 24.12.2026 10:08" style="text-align:center;font-size:11px;color:#999;padding:16px 0 24px"><!--APP_VERSION-->v1.0.325 · 24.12.2026 10:08<!--/APP_VERSION--></div>
 </body>
 </html>
