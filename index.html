@@ -555,6 +555,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <button class="btn" onclick="syncParticipantsFromPersons()">🔄 Sync Personen-DB</button>
             <button class="btn" onclick="exportParticipantsExcel()">⬇ Excel Export</button>
             <button class="btn" onclick="printParticipants()">🖨 Liste drucken</button>
+            <button class="btn" onclick="openMergeHistory()" title="Zusammengeführte Duplikate ansehen und rückgängig machen">🔀 Zusammenführungen</button>
             <button class="btn" onclick="bulkSetKostenlosUT()" title="Setzt bei allen Teilnehmern mit Package U oder T den Zahlungsstatus auf Kostenlos">🆓 U/T → Kostenlos</button>
           </div>
         </div>
@@ -598,6 +599,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <option value="unknown">❔ Unbekannt (Altbestand)</option>
           </select>
         </div>
+        <div id="dupBanner" style="display:none;margin-bottom:12px;padding:12px 16px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;font-size:13px"></div>
         <div id="importBatchBanner" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--blue-bg);border:1px solid var(--blue);border-radius:8px;font-size:13px;color:var(--blue);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"></div>
         <div class="card">
           <div class="table-wrap"><table>
@@ -4182,6 +4184,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
   </div>
 </div>
 
+<div class="modal-overlay" id="dupMergeModal">
+  <div class="modal" style="width:860px;font-size:13px" role="dialog" aria-modal="true" aria-label="Doppelte Einträge zusammenführen">
+    <button class="modal-close" onclick="closeModal('dupMergeModal')" aria-label="Schließen">×</button>
+    <div id="dupMergeBody"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="participantDupModal">
   <div class="modal" style="width:640px">
     <button class="modal-close" onclick="resolveParticipantDupCancel()">×</button>
@@ -7501,6 +7510,7 @@ async function loadParticipants() {
   }
 
   try { await loadRoomPartnerData(); } catch (e) { roomPartnerMap = {}; }
+  try { await refreshDuplicates(); } catch (e) { console.warn('Duplikat-Prüfung', e); _dupGroups = {}; _dupList = []; renderDupBanner(); }
 
   // Split into active and withdrawn
   var withdrawn = rows.filter(function(p){ return p.withdraw === 'Ja'; });
@@ -7590,7 +7600,7 @@ async function loadParticipants() {
         + confirmLinkBadgeHtml(p)
         + roomPartnerBadgeHtml(p)
         + '</td>'
-      + '<td>' + p.lastname + newImportBadgeHtml(p) + '</td>'
+      + '<td>' + p.lastname + newImportBadgeHtml(p) + dupBadgeHtml(p) + '</td>'
       + '<td>' + p.firstname + '</td>'
       + '<td>' + (p.country||'-') + '</td>'
       + '<td>' + (p.events||'-') + ageBadge + '</td>'
@@ -12512,47 +12522,578 @@ async function confirmPending(id) {
   loadWaitlist();
 }
 
-// Merge a Pending/Warteliste row that duplicates an already-active participant (same ESID)
-async function mergeWaitlistRow(id) {
-  var wRes = await db.from('participants').select('*').eq('id', id).single();
-  if (wRes.error || !wRes.data) { toast('Fehler beim Laden des Eintrags'); return; }
-  var waitRow = wRes.data;
-  if (!waitRow.member_id) { toast('Kein Member ID / ESID auf diesem Eintrag'); return; }
+// Pending-/Wartelisten-Eintrag mit bereits vorhandenem Teilnehmer (gleiche ESID) abgleichen
+async function mergeWaitlistRow(id) { await openDupMerge(id); }
 
-  var dq = db.from('participants').select('*').eq('member_id', waitRow.member_id).neq('id', id)
-    .not('payment_status','eq','Pending').not('room_type','eq','Warteliste');
-  if (currentEventId) dq = dq.eq('event_id', currentEventId);
-  var dRes = await dq;
-  if (dRes.error || !dRes.data || !dRes.data.length) { toast('Kein aktiver Eintrag mit dieser ESID gefunden'); return; }
-  var existing = dRes.data[0];
+// ============================================================
+// DUPLIKATE ZUSAMMENFÜHREN (gleiche ESID im selben Event)
+// K = Eintrag, der bleibt · R = Eintrag, der entfernt wird.
+// Grundsätze:
+//  - Zahlungen (Journal + erhaltener Betrag) werden nie überschrieben, nur zusammengezählt.
+//  - Abweichende Angaben entscheidet der Benutzer Feld für Feld, vorausgewählt ist K.
+//  - Leere Felder in K werden aus R ergänzt.
+//  - R wird erst gelöscht, wenn alles umgehängt und K erfolgreich gespeichert ist.
+// ============================================================
+var _dupGroups = {};      // participantId -> [alle Einträge derselben ESID, K zuerst]
+var _dupList = [];        // Liste der Gruppen (für die Hinweisleiste)
+var _dm = null;           // Zustand des offenen Dialogs
 
-  var conflicts = computeParticipantConflicts(existing, waitRow);
-  var mergedCritical = {};
-  if (conflicts.length > 0) {
-    var resolved = await showParticipantDupModal(existing, waitRow, conflicts);
-    if (!resolved) { toast('Abgebrochen — nichts verändert'); return; }
-    mergedCritical = resolved;
-  } else {
-    PARTICIPANT_CRITICAL_FIELDS.forEach(function(f) {
-      if (waitRow[f] !== null && waitRow[f] !== '' && waitRow[f] !== undefined) mergedCritical[f] = waitRow[f];
-    });
+var DM_LABELS = {
+  lastname:'Nachname', firstname:'Vorname', country:'Land', dob:'Geburtsdatum', gender:'Geschlecht', role:'Rolle', events:'Event',
+  mobile:'Mobil', email:'E-Mail', verein:'Verein', bundesland:'Bundesland', group_tp:'Gruppe / ID', national_id:'National ID', wsf_spin:'WSF Spin',
+  passport_id:'Pass-Nr.', place_of_birth:'Geburtsort', visa_full_name:'Name im Letter', visa_date_of_issue:'Pass ausgestellt', visa_date_of_expiry:'Pass gültig bis',
+  shirt:'T-Shirt', shirt_color:'T-Shirt-Farbe', shirt_qty:'T-Shirt-Anzahl', coach_name:'Coach', coach_esid:'Coach ESID',
+  hotel:'Hotel', room_type:'Zimmertyp', room_number:'Zimmer-Nr.', checkin:'Check-in', checkout:'Check-out',
+  arrival_date:'Ankunft', arrival_time:'Ankunftszeit', flight_in:'Hinflug', departure_date:'Abreise', departure_time:'Abreisezeit', flight_out:'Rückflug',
+  ams_bus:'Anreiseart', airport_pickup_location:'Abholort', travel_amount:'Zahlung bei Anreise',
+  emergency_name:'Notfallkontakt', emergency_phone:'Notfall-Telefon', emergency_email:'Notfall-E-Mail',
+  medical_allergies:'Allergien', medical_medications:'Medikamente', medical_notes:'Medizinische Hinweise',
+  photo_url:'Teilnehmerfoto', passport_doc_url:'Ausweisdokument', placement:'Platzierung', pass_note:'Pass-Hinweis',
+  endorsement_status:'Verbandsfreigabe', endorsement_date:'Freigabe-Datum', endorsement_notes:'Freigabe-Notiz', endorsement_reason:'Ablehnungsgrund', endorsement_pdf_url:'Freigabe-PDF',
+  nf_federation:'Verband', nf_trainer_name:'Verbandstrainer', nf_trainer_phone:'Verbandstrainer Telefon', nf_trainer_mobile:'Verbandstrainer Mobil', nf_trainer_email:'Verbandstrainer E-Mail',
+  nf_office_phone:'Verbandsbüro Telefon', nf_office_mobile:'Verbandsbüro Mobil', nf_office_email:'Verbandsbüro E-Mail',
+  mahnung:'Mahnstufe', mahnung_date:'Mahndatum', payment_link:'Zahlungslink', group_leader_email:'Gruppenleiter E-Mail', group_leader_mobile:'Gruppenleiter Mobil',
+  group_leader_firstname:'Gruppenleiter Vorname', group_leader_lastname:'Gruppenleiter Nachname', group_leader_federation:'Gruppenleiter Verband'
+};
+// Reihenfolge der wichtigsten Felder im Abgleich, der Rest folgt danach.
+var DM_ORDER = ['lastname','firstname','dob','gender','country','role','events','hotel','room_type','room_number','checkin','checkout','mobile','email','shirt'];
+// Felder, die zusammen übernommen werden müssen, damit Preis und Leistung zusammenpassen.
+var DM_PACKAGE_KEYS = ['package','package_price','meal_plus','meal_option','meal_option_price','meal_breakfast','meal_breakfast_days','meal_lunch','meal_lunch_days','meal_dinner','meal_dinner_days','transport_booked'];
+var DM_LETTER_KEYS = ['confirmation_letter_type','confirmation_letter_price','visa','express'];
+var DM_TRANSFER_KEYS = ['airport_plus','airport_minus'];
+// Technische Felder: nie zur Auswahl, Sonderbehandlung in dmBuild / dmFinalPatch.
+var DM_SYSTEM = ['id','event_id','member_id','created_at','updated_at','entry_date','entry_source','import_batch',
+  'edit_token','confirm_token','withdraw_token','confirm_status','confirmed_at','confirm_mail_sent_at','privacy_accepted_at',
+  'payment_status','amount_received','payment_date','total','entry_fee','penalty','memo','room_share_with',
+  'withdraw','withdraw_date','withdraw_refund','withdraw_refund_due','tournament_withdraw','tournament_withdraw_reason','tournament_withdraw_reason_code','tournament_withdraw_at',
+  'tp_check','country_check','age_check','room_check','batch','digital_pass_sent_at','pass_note_updated_at','checkin_confirmed','checkin_time','meal_checkins'];
+
+function dmNum(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; }
+function dmEmpty(v) { return v === null || v === undefined || (typeof v === 'string' && v.trim() === ''); }
+function dmNeutral(v) { return dmEmpty(v) || v === false || v === 0 || /^(nein|keine|nicht erforderlich|0+(\.0+)?)$/i.test(String(v).trim()); }
+function dmEsid(v) { return String(v || '').replace(/\s+/g, '').toUpperCase(); }
+function dmWithdrawn(p) { return p.withdraw === 'Ja' || p.confirm_status === 'withdrawn'; }
+function dmSame(key, a, b) {
+  if (dmNeutral(a) && dmNeutral(b)) return true;
+  if (dmEmpty(a) || dmEmpty(b)) return false;
+  if (typeof a === 'object' || typeof b === 'object') return JSON.stringify(a) === JSON.stringify(b);
+  var x = String(a).replace(/\s+/g, ' ').trim().toLowerCase(), y = String(b).replace(/\s+/g, ' ').trim().toLowerCase();
+  if (x === y) return true;
+  if (/mobile|phone/.test(key)) {
+    var tel = function(s) { return s.replace(/[^0-9+]/g, '').replace(/^\+/, '00'); };
+    return tel(x) === tel(y);
   }
-  var mergedRow = Object.assign({}, existing);
-  Object.keys(waitRow).forEach(function(k) {
-    if (['id','created_at','payment_status','room_type'].indexOf(k) >= 0) return;
-    if (PARTICIPANT_CRITICAL_FIELDS.indexOf(k) >= 0) return;
-    if (waitRow[k] !== null && waitRow[k] !== '' && waitRow[k] !== undefined) mergedRow[k] = waitRow[k];
-  });
-  Object.assign(mergedRow, mergedCritical);
-  delete mergedRow.id;
-  mergedRow.updated_at = new Date().toISOString();
+  if (/_time$/.test(key)) return x.slice(0, 5) === y.slice(0, 5);
+  if (/^-?\d+(\.\d+)?$/.test(x) && /^-?\d+(\.\d+)?$/.test(y)) return parseFloat(x) === parseFloat(y);
+  return false;
+}
+function dmShow(key, v) {
+  if (dmEmpty(v)) return '–';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return fmtDate(v);
+  if (/_time$/.test(key)) return String(v).slice(0, 5);
+  if (key === 'photo_url') return 'Foto vorhanden';
+  if (key === 'passport_doc_url' || key === 'endorsement_pdf_url') return 'Dokument vorhanden';
+  if (key === 'travel_amount') return dmNum(v) ? 'Ja' : 'Nein';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
 
-  var updRes = await db.from('participants').update(mergedRow).eq('id', existing.id);
-  if (updRes.error) { toast('Fehler beim Aktualisieren: ' + updRes.error.message); return; }
-  var delRes = await db.from('participants').delete().eq('id', id);
-  if (delRes.error) { toast('⚠️ Eintrag aktualisiert, aber Warteliste-Duplikat konnte nicht gelöscht werden: ' + delRes.error.message); }
-  else { toast('✅ Zusammengeführt — Duplikat von der Warteliste entfernt'); }
-  loadWaitlist();
+// Welcher Eintrag bleibt? Bereits bestätigte vor Pending, dann selbst erfasste/importierte vor Online-Anmeldung,
+// dann der mit Zahlung, sonst der ältere.
+function dmSortKeeper(list) {
+  function rank(p) {
+    return (p.payment_status === 'Pending' || p.room_type === 'Warteliste' ? 100 : 0) + (p.entry_source === 'self' ? 10 : 0) + (dmNum(p.amount_received) > 0 ? 0 : 1);
+  }
+  return list.slice().sort(function(a, b) {
+    return (rank(a) - rank(b)) || String(a.entry_date || a.created_at || '').localeCompare(String(b.entry_date || b.created_at || ''));
+  });
+}
+function dmFindGroups(rows) {
+  var by = {};
+  rows.forEach(function(p) {
+    var e = dmEsid(p.member_id);
+    if (!e || dmWithdrawn(p)) return;
+    var k = (p.event_id || '') + '|' + e;
+    (by[k] = by[k] || []).push(p);
+  });
+  return Object.keys(by).filter(function(k) { return by[k].length > 1; }).map(function(k) { return dmSortKeeper(by[k]); });
+}
+
+// Unabhängig von den Filtern der Teilnehmerliste, damit kein Duplikat durch einen Filter verschwindet.
+async function refreshDuplicates() {
+  var all = [], size = 1000;
+  for (var from = 0; ; from += size) {
+    var q = db.from('participants').select('id,event_id,member_id,lastname,firstname,withdraw,confirm_status,payment_status,room_type,entry_source,entry_date,created_at,amount_received').order('id').range(from, from + size - 1);
+    if (currentEventId) q = q.eq('event_id', currentEventId);
+    var r = await q;
+    if (r.error) throw r.error;
+    all = all.concat(r.data || []);
+    if (!r.data || r.data.length < size) break;
+  }
+  _dupList = dmFindGroups(all);
+  _dupGroups = {};
+  _dupList.forEach(function(g) { g.forEach(function(p) { _dupGroups[p.id] = g; }); });
+  renderDupBanner();
+}
+function renderDupBanner() {
+  var b = document.getElementById('dupBanner');
+  if (!b) return;
+  var n = _dupList.length;
+  b.style.display = n ? 'block' : 'none';
+  if (!n) { b.innerHTML = ''; return; }
+  var may = canWrite('participants');
+  b.innerHTML = '<div style="font-weight:600;color:var(--amber);font-size:14px">' + (n === 1 ? '1 Person ist' : n + ' Personen sind') + ' doppelt erfasst</div>'
+    + _dupList.map(function(g) {
+        return '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding-top:8px">'
+          + '<span style="flex:1 1 300px">' + esc(g[0].firstname + ' ' + g[0].lastname) + ', ESID ' + esc(g[0].member_id) + ' <span style="color:var(--text2)">(' + g.map(dmSourceLabel).map(esc).join(' + ') + ')</span></span>'
+          + (may ? '<button class="btn primary" data-id="' + g[0].id + '" onclick="openDupMerge(this.dataset.id)">Einträge abgleichen</button>' : '')
+          + '</div>';
+      }).join('');
+}
+function dmSourceLabel(p) {
+  return p.entry_source === 'self' ? 'Online-Anmeldung' : p.entry_source === 'import' ? 'TP-Import' : p.entry_source === 'admin' ? 'von dir erfasst' : 'vorhandener Eintrag';
+}
+function dupBadgeHtml(p) {
+  var g = _dupGroups[p.id];
+  if (!g) return '';
+  var i = g.findIndex(function(x) { return x.id === p.id; }) + 1;
+  return '<div style="margin-top:3px;font-size:11px;font-weight:600;color:var(--amber);white-space:nowrap">Doppelt · Eintrag ' + i + ' von ' + g.length + '</div>'
+    + (canWrite('participants') ? '<button class="btn" style="margin-top:3px;font-size:11px;padding:3px 8px;border-color:var(--amber);color:var(--amber)" data-id="' + p.id + '" onclick="openDupMerge(this.dataset.id)">Abgleichen</button>' : '');
+}
+
+// ---------- Abgleich berechnen ----------
+function dmPick(obj, keys) { var o = {}; keys.forEach(function(k) { if (k in obj) o[k] = obj[k]; }); return o; }
+function dmBuild(K, R, payK, payR) {
+  var diffs = [], fills = [];
+  function addDiff(id, label, own, neu, vals, pick) { diffs.push({ id: id, label: label, own: own, neu: neu, vals: vals, pick: pick || 'own' }); }
+
+  // Package inkl. Preis und Mahlzeiten nur als Ganzes
+  if (!dmEmpty(R.package)) {
+    var pv = dmPick(R, DM_PACKAGE_KEYS);
+    if (dmEmpty(pv.transport_booked)) {
+      var pk = (packagesData || []).find(function(x) { return x.code === R.package; });
+      if (pk && 'transport_booked' in pv) pv.transport_booked = pk.transport === 'Ja' ? 'Ja' : 'Nein';
+    }
+    var show = function(p) { return p.package + ' · ' + fmt(dmNum(p.package_price) + dmNum(p.meal_option_price)) + (p.meal_plus === 'Ja' ? ' · mit Mahlzeiten' : ''); };
+    if (dmEmpty(K.package)) fills.push({ label: 'Package', text: show(R), vals: pv });
+    else if (!dmSame('package', K.package, R.package) || !dmSame('p', K.package_price, R.package_price) || !dmSame('m', K.meal_plus, R.meal_plus)) addDiff('package', 'Package', show(K), show(R), pv);
+  }
+  // Confirmation Letter: kostet Geld, darum immer sichtbar zur Auswahl. Fehlt er bei K, ist die Beantragung vorausgewählt.
+  var wants = function(p) { return !dmEmpty(p.confirmation_letter_type) || !dmNeutral(p.visa); };
+  if (wants(R)) {
+    var ls = function(p) { return wants(p) ? (p.confirmation_letter_type || 'beantragt') + (dmNum(p.confirmation_letter_price) ? ' · ' + fmt(p.confirmation_letter_price) : '') + (p.express === 'Ja' ? ' · Express' : '') : 'nicht beantragt'; };
+    var differs = !wants(K) || !dmSame('l', K.confirmation_letter_type, R.confirmation_letter_type) || !dmSame('l', K.confirmation_letter_price, R.confirmation_letter_price);
+    if (differs) {
+      var lv = dmPick(R, DM_LETTER_KEYS);
+      if (dmEmpty(lv.express)) delete lv.express;
+      addDiff('letter', 'Confirmation Letter', ls(K), ls(R), lv, wants(K) ? 'own' : 'new');
+    }
+  }
+  if (!dmEmpty(R.airport_plus) && !dmSame('airport_plus', K.airport_plus, R.airport_plus)) {
+    var tv = { airport_plus: R.airport_plus };
+    if ('airport_minus' in K) tv.airport_minus = ['Ja – Abflug', 'Ja – Beide'].indexOf(R.airport_plus) >= 0 ? 'Ja' : 'Nein';
+    if (dmEmpty(K.airport_plus)) fills.push({ label: 'Flughafentransfer', text: String(R.airport_plus), vals: tv });
+    else addDiff('transfer', 'Flughafentransfer', dmShow('', K.airport_plus), dmShow('', R.airport_plus), tv);
+  }
+
+  var skip = DM_SYSTEM.concat(DM_PACKAGE_KEYS, DM_LETTER_KEYS, DM_TRANSFER_KEYS);
+  var keys = Object.keys(K).filter(function(k) { return skip.indexOf(k) < 0; });
+  keys.sort(function(a, b) { var x = DM_ORDER.indexOf(a), y = DM_ORDER.indexOf(b); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y); });
+  keys.forEach(function(k) {
+    var a = K[k], b = R[k];
+    if (dmEmpty(b) || dmSame(k, a, b)) return;
+    if (k === 'room_type' && b === 'Warteliste') return; // Warteliste ersetzt nie ein vorhandenes Zimmer
+    var vals = {}; vals[k] = b;
+    if (dmEmpty(a)) { fills.push({ label: DM_LABELS[k] || k, text: dmShow(k, b), vals: vals }); return; }
+    addDiff(k, DM_LABELS[k] || k, dmShow(k, a), dmShow(k, b), vals);
+    if (k === 'photo_url' || k === 'passport_doc_url' || k === 'endorsement_pdf_url') { var d = diffs[diffs.length - 1]; d.ownRef = a; d.neuRef = b; }
+  });
+
+  // Still übernommene technische Werte
+  var auto = {};
+  ['tp_check','country_check','age_check','room_check','batch','import_batch','checkin_confirmed','checkin_time'].forEach(function(k) {
+    if (k in K && dmNeutral(K[k]) && !dmNeutral(R[k])) auto[k] = R[k];
+  });
+  if ('penalty' in K && !dmNum(K.penalty) && dmNum(R.penalty)) auto.penalty = R.penalty;
+  if (R.privacy_accepted_at && 'privacy_accepted_at' in K && String(R.privacy_accepted_at) > String(K.privacy_accepted_at || '')) auto.privacy_accepted_at = R.privacy_accepted_at;
+  if ('meal_checkins' in K && R.meal_checkins) {
+    try {
+      var js = function(x) { return !x ? {} : typeof x === 'string' ? JSON.parse(x) : x; };
+      var mc = Object.assign({}, js(R.meal_checkins), js(K.meal_checkins));
+      if (Object.keys(mc).length > Object.keys(js(K.meal_checkins)).length) auto.meal_checkins = typeof K.meal_checkins === 'string' ? JSON.stringify(mc) : mc;
+    } catch (e) { console.warn('meal_checkins', e); }
+  }
+  if (R.confirm_status === 'withdraw_pending' && 'confirm_status' in K) auto.confirm_status = 'withdraw_pending';
+  if ('room_share_with' in K) {
+    if (K.room_share_with === R.id) auto.room_share_with = (R.room_share_with && R.room_share_with !== K.id) ? R.room_share_with : null;
+    else if (!K.room_share_with && R.room_share_with && R.room_share_with !== K.id) auto.room_share_with = R.room_share_with;
+  }
+  // Notizen gehen nie verloren: beide zusammenführen, ohne den automatischen ESID-Hinweis
+  var memoR = String(R.memo || '').replace(/ℹ️? ?ESID (already registered|bereits registriert)[^|\n]*(\|\s*)?/g, '').trim();
+  var memoK = String(K.memo || '').trim();
+  if (memoR && memoK.indexOf(memoR) < 0) {
+    auto.memo = memoK ? memoK + '\n' + memoR : memoR;
+    fills.push({ label: 'Notiz', text: memoR, vals: {} });
+  }
+
+  // Links aus der Registrierungsmail: übernehmen, wenn für K noch keine Mail verschickt wurde
+  var tokens = null, tokenWarn = false;
+  if (R.edit_token) {
+    var kHasLinks = K.edit_token && (K.confirm_mail_sent_at || K.entry_source === 'self');
+    if (!kHasLinks) {
+      tokens = dmPick(R, ['edit_token','confirm_token','withdraw_token','confirm_mail_sent_at'].filter(function(k) { return k in K; }));
+      if (R.confirmed_at && !K.confirmed_at) { tokens.confirmed_at = R.confirmed_at; if (R.confirm_status === 'confirmed' && K.confirm_status === 'unconfirmed') tokens.confirm_status = 'confirmed'; }
+    } else tokenWarn = true;
+  }
+
+  return { K: K, R: R, payK: payK, payR: payR, diffs: diffs, fills: fills, auto: auto, tokens: tokens, tokenWarn: tokenWarn,
+           passWarn: !!R.digital_pass_sent_at, step: 'review' };
+}
+
+// Ergebnis mit der aktuellen Auswahl: was wird an K geändert, wie steht es danach da?
+function dmResult(m) {
+  var K = m.K, R = m.R, patch = Object.assign({}, m.auto);
+  m.fills.forEach(function(f) { Object.assign(patch, f.vals); });
+  m.diffs.forEach(function(d) { if (d.pick === 'new') Object.assign(patch, d.vals); });
+  var after = Object.assign({}, K, patch);
+  var moneyKeys = ['package_price','meal_option_price','confirmation_letter_type','confirmation_letter_price','visa','express'];
+  var touched = moneyKeys.some(function(k) { return k in patch && !dmSame(k, K[k], patch[k]); });
+  var oldTotal = dmNum(K.total) || dmNum(computeParticipantTotal(K));
+  var total = touched ? dmNum(computeParticipantTotal(after)) : oldTotal;
+  var amount = dmNum(dmNum(K.amount_received) + dmNum(R.amount_received));
+  var base = (K.payment_status === 'Pending' && R.payment_status && R.payment_status !== 'Pending') ? R.payment_status : K.payment_status;
+  var changed = total !== oldTotal || dmNum(R.amount_received) !== 0;
+  var status = base, note = '';
+  if (after.events === 'OFFICIAL' || ['U','T'].indexOf(after.package) >= 0) status = 'Kostenlos';
+  else if (base === 'Rückerstattung' || base === 'Abgesagt') status = base;
+  else if (changed) {
+    if (amount > 0) status = amount + 0.009 >= total ? 'Bezahlt' : 'Teilzahlung';
+    else if (base === 'Bezahlt') note = 'Der Eintrag steht auf „Bezahlt“, es ist aber kein Betrag erfasst. Der Status bleibt, bitte den Betrag prüfen.';
+    else if (base === 'Kostenlos' && total > 0) status = 'Ausstehend';
+  }
+  if (total !== dmNum(K.total)) patch.total = total;
+  if (status !== K.payment_status) patch.payment_status = status;
+  if (dmNum(R.amount_received) !== 0) {
+    patch.amount_received = amount;
+    var pd = [K.payment_date, R.payment_date].filter(Boolean).sort().pop();
+    if (pd && pd !== K.payment_date) patch.payment_date = pd;
+  }
+  Object.keys(patch).forEach(function(k) { if (!(k in K)) delete patch[k]; });
+  return { patch: patch, total: total, amount: amount, open: dmNum(total - amount), status: status, note: note };
+}
+
+// ---------- Dialog ----------
+async function openDupMerge(id, keepId) {
+  if (!canWrite('participants')) { toast('Keine Schreibberechtigung für Teilnehmer'); return; }
+  try {
+    var first = await db.from('participants').select('*').eq('id', id).single();
+    if (first.error || !first.data) throw (first.error || new Error('Eintrag nicht gefunden'));
+    var known = _dupGroups[id];
+    var q = db.from('participants').select('*');
+    q = known ? q.in('id', known.map(function(p) { return p.id; })) : q.ilike('member_id', '%' + dmEsid(first.data.member_id) + '%');
+    if (first.data.event_id) q = q.eq('event_id', first.data.event_id);
+    var res = await q;
+    if (res.error) throw res.error;
+    var group = (dmFindGroups((res.data || []).filter(function(p) { return dmEsid(p.member_id) === dmEsid(first.data.member_id); }))[0]) || [];
+    if (group.length < 2) { toast('Kein zweiter Eintrag mit dieser ESID mehr vorhanden'); closeModal('dupMergeModal'); await dmReload(); return; }
+    var K = group.find(function(p) { return p.id === keepId; }) || group[0];
+    // Bei mehr als zwei Einträgen: den angeklickten gegen den bleibenden, der Rest folgt danach
+    var R = (id !== K.id && group.find(function(p) { return p.id === id; })) || group.find(function(p) { return p.id !== K.id; });
+    if (!packagesData || !packagesData.length) { try { await loadPackagesData(); } catch (e) {} }
+    var pay = await db.from('payments').select('*').in('participant_id', [K.id, R.id]).order('payment_date');
+    if (pay.error && !dmTableMissing(pay.error)) throw new Error('Zahlungen konnten nicht geladen werden: ' + pay.error.message);
+    var prow = pay.data || [];
+    _dm = dmBuild(K, R, prow.filter(function(x) { return x.participant_id === K.id; }), prow.filter(function(x) { return x.participant_id === R.id; }));
+    _dm.more = group.length - 2;
+    renderDupMerge();
+    document.getElementById('dupMergeModal').classList.add('open');
+  } catch (e) { toast('Fehler: ' + (e.message || e)); }
+}
+function dmTableMissing(err) { return !!err && (err.code === '42P01' || err.code === 'PGRST205' || /schema cache|does not exist/i.test(err.message || '')) && !/column/i.test(err.message || ''); }
+function dmDay(p) { return fmtDate(p.entry_date || p.created_at); }
+function dmHead(p) { var s = dmSourceLabel(p); return s.charAt(0).toUpperCase() + s.slice(1) + ', ' + dmDay(p); }
+
+function dmPaymentHtml(m) {
+  function side(p, rows) {
+    var sum = dmNum(rows.reduce(function(s, x) { return s + dmNum(x.amount); }, 0));
+    var lines = rows.map(function(x) { return [x.payment_date ? fmtDate(x.payment_date) : 'ohne Datum', x.method, fmt(x.amount)].filter(Boolean).map(esc).join(' · '); });
+    var rest = dmNum(dmNum(p.amount_received) - sum);
+    if (rest) lines.push((p.payment_date && !rows.length ? fmtDate(p.payment_date) + ' · ' : '') + fmt(rest) + ' (ohne Einzelbuchung)');
+    return lines.map(function(l) { return '<div><strong>' + l + '</strong> <span style="color:var(--text2)">aus: ' + esc(dmSourceLabel(p)) + '</span></div>'; }).join('');
+  }
+  var html = side(m.K, m.payK) + side(m.R, m.payR);
+  var both = dmNum(m.K.amount_received) > 0 && dmNum(m.R.amount_received) > 0;
+  return '<div style="padding:14px 16px;background:var(--green-bg);border:1px solid var(--green);border-radius:8px">'
+    + '<div style="font-weight:600;color:var(--green);margin-bottom:4px">Zahlungen bleiben immer erhalten</div>'
+    + (html || '<div>Bei beiden Einträgen ist noch keine Zahlung erfasst.</div>')
+    + (both ? '<div style="margin-top:6px;font-weight:600;color:var(--amber)">In beiden Einträgen ist Geld erfasst, die Beträge werden addiert. Falls es dieselbe Zahlung ist, danach eine Buchung unter „Zahlungen“ stornieren.</div>' : '')
+    + '</div>';
+}
+function dmSummaryHtml(r) {
+  var ok = r.open <= 0.009, c = ok ? 'var(--green)' : 'var(--amber)';
+  function box(l, v, col) { return '<div><div style="font-size:12px;color:var(--text2)">' + l + '</div><div style="font-size:17px;font-weight:600' + (col ? ';color:' + col : '') + '">' + esc(v) + '</div></div>'; }
+  return '<div style="display:flex;flex-wrap:wrap;gap:10px 36px">' + box('Gesamt', fmt(r.total)) + box('Erhalten', fmt(r.amount))
+    + box(r.open < -0.009 ? 'Überzahlt' : 'Offen', fmt(Math.abs(r.open)), c) + box('Zahlungsstatus', r.status || 'Neu', c) + '</div>'
+    + (r.note ? '<div style="margin-top:8px;color:var(--amber)">' + esc(r.note) + '</div>' : '');
+}
+function renderDupMerge() {
+  var m = _dm, box = document.getElementById('dupMergeBody');
+  if (!m || !box) return;
+  var r = dmResult(m), name = esc((m.K.firstname || '') + ' ' + (m.K.lastname || ''));
+  if (m.step === 'done') { box.innerHTML = dmDoneHtml(m, name); return; }
+  var cell = function(d, i, side) {
+    var on = d.pick === side, ref = side === 'own' ? d.ownRef : d.neuRef;
+    return '<td style="padding:5px 6px;width:40%"><button type="button" aria-pressed="' + on + '" onclick="dmChoose(' + i + ',\'' + side + '\')" style="width:100%;min-height:42px;padding:8px 12px;border-radius:6px;cursor:pointer;text-align:left;font:inherit;display:flex;gap:10px;align-items:center;justify-content:space-between;'
+      + (on ? 'border:2px solid var(--blue);background:var(--blue-bg);color:var(--text);font-weight:600' : 'border:1px solid var(--border2);background:transparent;color:var(--text2)') + '">'
+      + '<span style="overflow-wrap:anywhere">' + esc(side === 'own' ? d.own : d.neu) + '</span><span style="font-size:11px;white-space:nowrap">' + (on ? (side === 'own' ? 'bleibt' : 'wird übernommen') : '') + '</span></button>'
+      + (ref ? '<button type="button" class="btn" style="margin-top:4px;font-size:11px;padding:3px 8px" onclick="dmOpenRef(' + i + ',\'' + side + '\')">Ansehen</button>' : '') + '</td>';
+  };
+  var warn = [];
+  if (m.tokenWarn) warn.push('Der Bearbeiten-Link aus der Mail des zweiten Eintrags gilt danach nicht mehr. Bei Bedarf die Bestätigungsmail neu senden.');
+  if (m.passWarn) warn.push('Für den zweiten Eintrag wurde schon ein digitaler Pass verschickt. Bitte den Pass danach neu senden.');
+  box.innerHTML = '<h2 style="margin-bottom:2px;padding-right:30px">' + name + ' ist doppelt erfasst</h2>'
+    + '<p style="color:var(--text2);margin-bottom:16px">ESID ' + esc(m.K.member_id) + '. Wähle bei jeder Abweichung, welcher Wert bleibt.' + (m.more > 0 ? ' Es gibt noch ' + m.more + ' weitere(n) Eintrag, der danach drankommt.' : '') + '</p>'
+    + dmPaymentHtml(m)
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:18px 0 6px"><strong>' + (m.diffs.length === 1 ? '1 Abweichung' : m.diffs.length ? m.diffs.length + ' Abweichungen' : 'Keine Abweichungen') + '</strong>'
+    + (m.diffs.length > 1 ? '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" onclick="dmChooseAll(\'own\')">Alle links</button><button class="btn" onclick="dmChooseAll(\'new\')">Alle rechts</button></span>' : '') + '</div>'
+    + (m.diffs.length ? '<div style="overflow-x:auto"><table style="min-width:620px"><thead><tr><th>Feld</th><th>' + esc(dmHead(m.K)) + '</th><th>' + esc(dmHead(m.R)) + '</th></tr></thead><tbody>'
+      + m.diffs.map(function(d, i) { return '<tr><th scope="row" style="background:transparent;color:var(--text);font-size:13px;font-weight:600;white-space:normal">' + esc(d.label) + '</th>' + cell(d, i, 'own') + cell(d, i, 'new') + '</tr>'; }).join('')
+      + '</tbody></table></div>' : '')
+    + (m.fills.length ? '<div style="margin-top:16px"><strong>' + (m.fills.length === 1 ? '1 Angabe wird' : m.fills.length + ' Angaben werden') + ' ergänzt</strong>'
+      + '<div style="color:var(--text2);margin-bottom:4px">Aus dem Eintrag „' + esc(dmSourceLabel(m.R)) + '“:</div>'
+      + m.fills.map(function(f) { return '<div style="overflow-wrap:anywhere"><span style="color:var(--text2)">' + esc(f.label) + ':</span> ' + esc(f.text) + '</div>'; }).join('') + '</div>' : '')
+    + '<div style="margin-top:18px;padding:14px 16px;background:var(--bg2);border-radius:8px"><div style="font-weight:600;margin-bottom:8px">So steht es danach in der Liste</div>' + dmSummaryHtml(r) + '</div>'
+    + warn.map(function(w) { return '<div style="margin-top:10px;color:var(--amber)">' + w + '</div>'; }).join('')
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px"><button class="btn" onclick="closeModal(\'dupMergeModal\')">Später entscheiden</button>'
+    + '<button class="btn primary" id="dmGo" onclick="executeDupMerge()">Zu einem Eintrag zusammenführen</button></div>';
+}
+function dmDoneHtml(m, name) {
+  return '<h2 style="margin-bottom:2px;padding-right:30px">' + name + ' ist jetzt ein Eintrag</h2>'
+    + '<p style="color:var(--text2);margin-bottom:16px">Es wurde keine E-Mail verschickt.</p>'
+    + '<div style="padding:14px 16px;background:var(--bg2);border-radius:8px">' + dmSummaryHtml(m.result) + '</div>'
+    + m.warnings.map(function(w) { return '<div style="margin-top:10px;color:var(--amber)">' + esc(w) + '</div>'; }).join('')
+    + '<div style="margin-top:14px;color:var(--text2)">' + (m.log.id ? 'Beide ursprünglichen Einträge sind 30 Tage gesichert. Rückgängig geht auch später über „Zusammenführungen“.' : 'Rückgängig machen geht nur, solange dieses Fenster offen ist.') + '</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px"><button class="btn" onclick="undoDupMerge()">Rückgängig machen</button><button class="btn primary" onclick="closeModal(\'dupMergeModal\')">Fertig</button></div>';
+}
+function dmChoose(i, side) { _dm.diffs[i].pick = side; renderDupMerge(); }
+function dmChooseAll(side) { _dm.diffs.forEach(function(d) { d.pick = side; }); renderDupMerge(); }
+async function dmOpenRef(i, side) { var d = _dm.diffs[i]; openPrivateDoc(side === 'own' ? d.ownRef : d.neuRef); }
+async function dmReload() {
+  if (currentPage === 'registrations' || currentPage === 'waitlist') await loadWaitlist();
+  else await loadParticipants();
+}
+
+// ---------- Ausführen ----------
+var DM_CHILDREN = [['payments','participant_id'], ['referee_penalties','participant_id'], ['mahnung_log','participant_id'], ['mahnlog','participant_id'],
+  ['tournament_withdrawals','participant_id'], ['physio_requests','physio_participant_id'], ['participants','room_share_with']];
+
+async function dmMust(promise, what) {
+  var r = await promise;
+  if (r.error) throw new Error(what + ': ' + r.error.message);
+  return r.data;
+}
+// Update/Delete, das genau eine Zeile treffen muss (fehlende Rechte liefern sonst still 0 Zeilen).
+async function dmOne(query, what) {
+  var d = await dmMust(query.select('id'), what);
+  if (!d || d.length !== 1) throw new Error(what + ': keine Zeile geändert (Berechtigung?)');
+}
+// Hängt alles, was an "from" hängt, an "to". Protokolliert jeden Schritt in moved (für Rückgängig).
+async function dmMoveChildren(from, to, moved, eventId) {
+  for (var i = 0; i < DM_CHILDREN.length; i++) {
+    var t = DM_CHILDREN[i][0], c = DM_CHILDREN[i][1];
+    var s = await db.from(t).select('id').eq(c, from);
+    if (s.error) {
+      if (dmTableMissing(s.error) || (t === 'participants' && /room_share_with/.test(s.error.message))) continue;
+      throw new Error(t + ': ' + s.error.message);
+    }
+    var ids = (s.data || []).map(function(x) { return x.id; }).filter(function(x) { return !(t === 'participants' && x === to); });
+    if (!ids.length) continue;
+    var up = {}; up[c] = to;
+    moved.push({ table: t, col: c, ids: ids });
+    var d = await dmMust(db.from(t).update(up).in('id', ids).select('id'), t);
+    if (!d || d.length !== ids.length) throw new Error(t + ': nicht alle Zeilen konnten übernommen werden');
+  }
+  // Shuttle: ist K schon auf demselben Slot gebucht, entfällt die doppelte Buchung
+  var sb = await db.from('shuttle_bookings').select('slot_id,participant_id').in('participant_id', [from, to]);
+  if (sb.error && !dmTableMissing(sb.error)) throw new Error('shuttle_bookings: ' + sb.error.message);
+  var has = {}; (sb.data || []).forEach(function(x) { if (x.participant_id === to) has[x.slot_id] = true; });
+  var mine = (sb.data || []).filter(function(x) { return x.participant_id === from; }).map(function(x) { return x.slot_id; });
+  for (var j = 0; j < mine.length; j++) {
+    var dup = !!has[mine[j]];
+    moved.push({ shuttle: mine[j], dup: dup });
+    if (dup) await dmMust(db.from('shuttle_bookings').delete().eq('slot_id', mine[j]).eq('participant_id', from), 'Shuttle');
+    else await dmMust(db.from('shuttle_bookings').update({ participant_id: to }).eq('slot_id', mine[j]).eq('participant_id', from), 'Shuttle');
+  }
+  // Rechnungspositionen verweisen im JSON auf den Teilnehmer
+  var iq = db.from('invoices').select('id,items');
+  if (eventId) iq = iq.eq('event_id', eventId);
+  var inv = await iq;
+  if (inv.error && !dmTableMissing(inv.error)) throw new Error('Rechnungen: ' + inv.error.message);
+  for (var n = 0; n < (inv.data || []).length; n++) {
+    var idx = [];
+    (Array.isArray(inv.data[n].items) ? inv.data[n].items : []).forEach(function(it, p) { if (it && it.participant_id === from) idx.push(p); });
+    if (!idx.length) continue;
+    var items = inv.data[n].items.map(function(it, p) { return idx.indexOf(p) >= 0 ? Object.assign({}, it, { participant_id: to }) : it; });
+    moved.push({ invoice: inv.data[n].id, idx: idx });
+    await dmOne(db.from('invoices').update({ items: items }).eq('id', inv.data[n].id), 'Rechnung');
+  }
+}
+async function dmMoveBack(moved, from, to) { // from = K, to = R
+  for (var i = moved.length - 1; i >= 0; i--) {
+    var s = moved[i];
+    if (s.table) { var up = {}; up[s.col] = to; await dmMust(db.from(s.table).update(up).in('id', s.ids), s.table); }
+    else if (s.balance) await dmMust(db.from('payments').delete().eq('id', s.balance), 'Ausgleichsbuchung');
+    else if (s.shuttle) {
+      if (s.dup) await dmMust(db.from('shuttle_bookings').insert({ slot_id: s.shuttle, participant_id: to }), 'Shuttle');
+      else await dmMust(db.from('shuttle_bookings').update({ participant_id: to }).eq('slot_id', s.shuttle).eq('participant_id', from), 'Shuttle');
+    } else if (s.invoice) {
+      var iv = await dmMust(db.from('invoices').select('id,items').eq('id', s.invoice), 'Rechnung');
+      if (iv && iv[0]) {
+        var items = (iv[0].items || []).map(function(it, p) { return s.idx.indexOf(p) >= 0 && it && it.participant_id === from ? Object.assign({}, it, { participant_id: to }) : it; });
+        await dmMust(db.from('invoices').update({ items: items }).eq('id', s.invoice), 'Rechnung');
+      }
+    }
+  }
+}
+
+async function executeDupMerge() {
+  var m = _dm, btn = document.getElementById('dmGo');
+  if (!m || m.busy) return;
+  m.busy = true; if (btn) { btn.disabled = true; btn.textContent = 'Wird zusammengeführt…'; }
+  var K = m.K, R = m.R, res = dmResult(m), moved = [], log = null, patched = false, removed = false;
+  var stop = function() { m.busy = false; if (btn) { btn.disabled = false; btn.textContent = 'Zu einem Eintrag zusammenführen'; } };
+  try {
+    // Hat sich seit dem Öffnen etwas geändert? Dann neu laden statt mit alten Werten zu speichern.
+    var now = await dmMust(db.from('participants').select('*').in('id', [K.id, R.id]), 'Prüfung');
+    var pays = await db.from('payments').select('*').in('participant_id', [K.id, R.id]).order('payment_date');
+    if (pays.error && !dmTableMissing(pays.error)) throw new Error('Zahlungen: ' + pays.error.message);
+    var sig = function(list) { return JSON.stringify(list.map(function(x) { return x.id + '|' + x.amount + '|' + x.participant_id; }).sort()); };
+    var find = function(id) { return now.find(function(x) { return x.id === id; }); };
+    if (now.length !== 2 || JSON.stringify(find(K.id)) !== JSON.stringify(K) || JSON.stringify(find(R.id)) !== JSON.stringify(R) || sig(pays.data || []) !== sig(m.payK.concat(m.payR))) {
+      stop(); toast('Die Einträge wurden inzwischen geändert. Bitte neu prüfen.'); await openDupMerge(R.id, K.id); return;
+    }
+
+    // 1. Sicherung
+    var before = {}; Object.keys(Object.assign({}, res.patch, m.tokens || {})).forEach(function(k) { before[k] = K[k]; });
+    log = { event_id: K.event_id || null, member_id: K.member_id, person_name: (K.lastname || '') + ', ' + (K.firstname || ''), kept_id: K.id, removed_id: R.id,
+      kept_before: K, removed_row: R, before: before, moved: moved, amount_before: dmNum(K.amount_received), amount_after: res.amount, created_by: (currentUser && currentUser.email) || null };
+    var ins = await db.from('participant_merge_log').insert(log).select('id');
+    if (ins.error || !ins.data || !ins.data[0]) {
+      if (ins.error && !dmTableMissing(ins.error)) throw new Error('Sicherung fehlgeschlagen: ' + ins.error.message);
+      if (!confirm('Die Sicherungstabelle fehlt noch (sql-duplikate-zusammenfuehren.sql).\n\nOhne sie kannst du das Zusammenführen nur rückgängig machen, solange das Fenster offen ist.\n\nTrotzdem zusammenführen?')) { stop(); return; }
+    } else log.id = ins.data[0].id;
+
+    // 2. Zahlungen, Schiedsstrafen, Mahnungen, Shuttle, Rechnungen, Zimmerpartner umhängen
+    await dmMoveChildren(R.id, K.id, moved, K.event_id);
+
+    // 3. Journal muss zum Gesamtbetrag passen, sonst würde die nächste Buchung den Betrag falsch neu berechnen
+    if (dmNum(R.amount_received) !== 0 || m.payR.length) {
+      var j = await db.from('payments').select('amount').eq('participant_id', K.id);
+      if (!j.error && (j.data || []).length) {
+        var gap = dmNum(res.amount - (j.data || []).reduce(function(s, x) { return s + dmNum(x.amount); }, 0));
+        if (gap) {
+          var bal = await dmMust(db.from('payments').insert({ participant_id: K.id, event_id: K.event_id || null, amount: gap, payment_date: K.payment_date || R.payment_date || new Date().toISOString().slice(0, 10), method: 'Korrektur', note: 'Bereits erfasster Betrag, beim Zusammenführen ins Journal übernommen' }).select('id'), 'Ausgleichsbuchung');
+          if (bal && bal[0]) moved.push({ balance: bal[0].id });
+        }
+      }
+    }
+
+    // 4. Bleibenden Eintrag speichern. Zahlungsfelder immer mitschreiben, damit kein Trigger sie verändert zurücklässt.
+    var write = Object.assign({}, res.patch, { amount_received: res.patch.amount_received !== undefined ? res.patch.amount_received : K.amount_received,
+      payment_status: res.status, payment_date: res.patch.payment_date || K.payment_date || null, updated_at: new Date().toISOString() });
+    patched = true;
+    await dmOne(db.from('participants').update(write).eq('id', K.id), 'Speichern');
+    if (log.id) await dmOne(db.from('participant_merge_log').update({ moved: moved }).eq('id', log.id), 'Sicherung');
+
+    // 5. Erst jetzt den zweiten Eintrag löschen – und nur, wenn keine Zahlung mehr daran hängt
+    var left = await db.from('payments').select('id').eq('participant_id', R.id);
+    if (left.error && !dmTableMissing(left.error)) throw new Error('Zahlungen: ' + left.error.message);
+    if ((left.data || []).length) throw new Error('Am zweiten Eintrag hängen noch Zahlungen');
+    await dmOne(db.from('participants').delete().eq('id', R.id), 'Löschen des zweiten Eintrags');
+    removed = true;
+  } catch (e) {
+    console.error('Zusammenführen', e);
+    var back = '';
+    if (!removed) {
+      try {
+        await dmMoveBack(moved, K.id, R.id);
+        if (patched || moved.length) {
+          var old = {}; Object.keys(res.patch).concat(['amount_received','payment_status','payment_date','total']).forEach(function(k) { if (k in K) old[k] = K[k]; });
+          await dmOne(db.from('participants').update(old).eq('id', K.id), 'Zurücksetzen');
+          await dmOne(db.from('participants').update({ amount_received: R.amount_received, payment_status: R.payment_status, payment_date: R.payment_date }).eq('id', R.id), 'Zurücksetzen');
+        }
+        if (log && log.id) await db.from('participant_merge_log').delete().eq('id', log.id);
+        back = '\n\nAlle Schritte wurden zurückgenommen, beide Einträge sind unverändert.';
+      } catch (e2) { console.error('Zurücksetzen', e2); back = '\n\nAuch das Zurücksetzen ist fehlgeschlagen (' + (e2.message || e2) + '). Beide Einträge sind noch da, bitte Zahlungen prüfen.'; }
+    }
+    alert('Zusammenführen nicht möglich:\n' + (e.message || e) + back);
+    stop(); return;
+  }
+
+  // 6. Links aus der Registrierungsmail auf den bleibenden Eintrag umziehen (nach dem Löschen wegen Eindeutigkeit)
+  m.warnings = [];
+  if (m.tokens && Object.keys(m.tokens).length) {
+    var tk = await db.from('participants').update(m.tokens).eq('id', K.id).select('id');
+    if (tk.error || !tk.data || !tk.data.length) m.warnings.push('Der Bearbeiten-Link aus der Registrierungsmail konnte nicht übernommen werden. Bitte die Bestätigungsmail neu senden.');
+  }
+  m.busy = false; m.step = 'done'; m.result = res; m.log = log;
+  if (_dm === m) renderDupMerge(); else toast('Zusammengeführt: ' + log.person_name);
+  window._lastEditedId = K.id;
+  dmReload().catch(function(e) { console.warn(e); });
+}
+
+async function undoDupMerge(logId) {
+  var log;
+  if (logId) {
+    var lr = await db.from('participant_merge_log').select('*').eq('id', logId).single();
+    if (lr.error || !lr.data) { toast('Sicherung nicht gefunden'); return; }
+    log = lr.data;
+  } else log = _dm && _dm.log;
+  if (!log || log.undone_at || log.busy) return;
+  if (!confirm('Zusammenführen von ' + log.person_name + ' rückgängig machen?\n\nDanach gibt es wieder zwei Einträge.')) return;
+  log.busy = true;
+  try {
+    var cur = (await dmMust(db.from('participants').select('*').eq('id', log.kept_id), 'Laden'))[0];
+    if (!cur) throw new Error('Der zusammengeführte Eintrag existiert nicht mehr');
+    // Nur Felder zurücksetzen, die das Zusammenführen geändert hat; Zahlungen, die danach kamen, bleiben bei K
+    var later = dmNum(dmNum(cur.amount_received) - dmNum(log.amount_after));
+    var back = Object.assign({}, log.before);
+    back.amount_received = dmNum(dmNum(log.amount_before) + later);
+    if (!later) { back.payment_status = log.kept_before.payment_status; back.payment_date = log.kept_before.payment_date; }
+    else { delete back.payment_status; delete back.payment_date; }
+    await dmOne(db.from('participants').update(back).eq('id', log.kept_id), 'Zurücksetzen');
+    await dmMust(db.from('participants').insert(log.removed_row).select('id'), 'Wiederherstellen');
+    await dmMoveBack(log.moved || [], log.kept_id, log.removed_id);
+    // Trigger rechnen beim Umhängen neu: Beträge beider Einträge abschließend festschreiben
+    await dmOne(db.from('participants').update(Object.assign({ amount_received: back.amount_received }, later ? {} : { payment_status: back.payment_status, payment_date: back.payment_date })).eq('id', log.kept_id), 'Zahlungsstand');
+    await dmOne(db.from('participants').update(dmPick(log.removed_row, ['amount_received','payment_status','payment_date'])).eq('id', log.removed_id), 'Zahlungsstand');
+    if (log.id) await db.from('participant_merge_log').update({ undone_at: new Date().toISOString() }).eq('id', log.id);
+    log.undone_at = true;
+    toast('Rückgängig gemacht, es sind wieder zwei Einträge');
+    closeModal('dupMergeModal');
+    await dmReload();
+  } catch (e) {
+    console.error('Rückgängig', e);
+    alert('Rückgängig machen nicht vollständig möglich:\n' + (e.message || e) + '\n\nBitte Einträge und Zahlungen prüfen.');
+  }
+  log.busy = false;
+}
+
+async function openMergeHistory() {
+  // Sicherungen enthalten Personendaten: nach 30 Tagen löschen (zusätzlich zum Trigger in der Datenbank)
+  if (canWrite('participants')) await db.from('participant_merge_log').delete().lt('created_at', new Date(Date.now() - 30 * 864e5).toISOString());
+  var q = db.from('participant_merge_log').select('id,person_name,member_id,created_at,created_by,undone_at').order('created_at', { ascending: false }).limit(50);
+  if (currentEventId) q = q.eq('event_id', currentEventId);
+  var r = await q;
+  _dm = null;
+  document.getElementById('dupMergeBody').innerHTML = '<h2 style="margin-bottom:12px;padding-right:30px">Zusammenführungen</h2>'
+    + (r.error ? '<p style="color:var(--amber)">' + (dmTableMissing(r.error) ? 'Die Sicherungstabelle fehlt noch. Bitte sql-duplikate-zusammenfuehren.sql einmal in Supabase ausführen.' : 'Fehler: ' + esc(r.error.message)) + '</p>'
+      : !(r.data || []).length ? '<p style="color:var(--text2)">In den letzten 30 Tagen wurde nichts zusammengeführt.</p>'
+      : '<div style="overflow-x:auto"><table><thead><tr><th>Name</th><th>ESID</th><th>Wann</th><th>Von</th><th></th></tr></thead><tbody>' + r.data.map(function(x) {
+          return '<tr><td>' + esc(x.person_name) + '</td><td>' + esc(x.member_id) + '</td><td>' + fmtDateTimeDe(x.created_at) + '</td><td>' + esc(x.created_by || '–') + '</td><td>'
+            + (x.undone_at ? '<span style="color:var(--text2)">Rückgängig gemacht</span>' : canWrite('participants') ? '<button class="btn" data-id="' + x.id + '" onclick="undoDupMerge(this.dataset.id)">Rückgängig machen</button>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>');
+  document.getElementById('dupMergeModal').classList.add('open');
 }
 
 async function rejectWaitlist(id, name) {
