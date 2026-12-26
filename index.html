@@ -356,7 +356,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.329 · Commit 3d7a270 · 26.12.2026 11:06"><!--APP_VERSION-->v1.0.329 · 26.12.2026 11:06<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.328 · Commit c6b1915 · 24.12.2026 11:03"><!--APP_VERSION-->v1.0.328 · 24.12.2026 11:03<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -16673,12 +16673,13 @@ function companionCellHtml(p) {
   return esc(p.coach_name || '-') + small('var(--red)', st.code === 'name' ? 'nicht angemeldet' : 'Begleitperson fehlt');
 }
 
-// Gruppen teilen sich einen Änderungslink: dann geht eine Mail an den Gruppenleiter statt an jeden Spieler.
+// Gruppen: die Mail geht ausschließlich an den Gruppenleiter, nie ersatzweise an einen Spieler.
 function cpTarget(p, tokenCount) {
   var shared = !!p.edit_token && (tokenCount[p.edit_token] > 1 || /^GRP-/i.test(p.group_tp || ''));
-  var mail = shared ? gpMail(p.group_leader_email) || gpMail(p.email) : gpMail(p.email);
-  var first = (shared && p.group_leader_firstname) || p.firstname || '', last = (shared && p.group_leader_firstname) ? p.group_leader_lastname || '' : p.lastname || '';
-  return { key: shared ? 'g|' + p.edit_token : 'p|' + p.id, group: shared, mail: mail, first: first.trim(), name: (first + ' ' + last).trim() };
+  var group = shared || /^GRP-/i.test(p.group_tp || '') || !!gpMail(p.group_leader_email);
+  var first = (group ? p.group_leader_firstname : p.firstname) || '', last = (group ? p.group_leader_lastname : p.lastname) || '';
+  return { key: shared ? 'g|' + p.edit_token : 'p|' + p.id, group: group, groupLink: shared, mail: gpMail(group ? p.group_leader_email : p.email),
+    first: first.trim() || (group ? 'Group Leader' : ''), name: (first + ' ' + last).trim() || (group ? 'Group Leader' : '') };
 }
 async function cpLoad() {
   var all = await loadAllEventRows('*'), tokens = {};
@@ -16686,7 +16687,7 @@ async function cpLoad() {
   if (all.length && !('companion_id' in all[0])) { var er = new Error('sql'); er.sql = true; throw er; }
   return all.filter(function(p) { return companionState(p).code; }).map(function(p) {
     var st = companionState(p), t = cpTarget(p, tokens);
-    var why = p.endorsement_status === 'rejected' ? 'Vom Verband abgelehnt, Link gesperrt' : !t.mail ? 'Keine gültige E-Mail-Adresse' : '';
+    var why = p.endorsement_status === 'rejected' ? 'Vom Verband abgelehnt, Link gesperrt' : !t.mail ? (t.group ? 'Keine E-Mail-Adresse des Gruppenleiters' : 'Keine gültige E-Mail-Adresse') : '';
     return { p: p, st: st, t: t, why: why, missing: st.code === 'none' || st.code === 'name', state: '' };
   }).sort(function(a, b) { return rpName(a.p).localeCompare(rpName(b.p), 'de'); });
 }
@@ -16840,7 +16841,7 @@ async function cpSend() {
           p0.edit_token = tok;
         }
         if (!(p0.event_id in evNames)) { var er = await db.from('events').select('name').eq('id', p0.event_id).single(); evNames[p0.event_id] = (er.data && er.data.name) || 'the tournament'; }
-        var link = _adminBaseUrl() + (m.t.group ? 'group-registration.html' : 'registration-form.html') + '?event=' + encodeURIComponent(p0.event_id || '') + '&edit=' + tok;
+        var link = _adminBaseUrl() + (m.t.groupLink ? 'group-registration.html' : 'registration-form.html') + '?event=' + encodeURIComponent(p0.event_id || '') + '&edit=' + tok;
         called = true;
         try {
           await _sendCompanionMail(cfg, m.t.mail, { firstname: m.t.first, name: m.t.name, event: evNames[p0.event_id], link: link,
