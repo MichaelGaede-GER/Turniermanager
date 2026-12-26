@@ -364,7 +364,17 @@ en: {
   f_gender: 'Gender <span class="req">*</span>',
   f_member_id: 'Member ID / ESID <span class="req">*</span>',
   f_member_id_ph: "ES473686007",
-  f_member_id_hint: "Format: ES + 9 digits",
+  f_member_id_hint: 'Format: ES + 9 digits<br>No ESID yet? <a href="https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">Apply here (European Squash Federation)</a>',
+  f_companion: 'Accompanying person at the tournament <span class="req">*</span>',
+  f_companion_hint: "Coach, parent or supporter from this group",
+  ph_companion: "– Select accompanying person –",
+  ph_companion_none: "– Please add a coach, parent or supporter to the group first –",
+  f_esid_pending: "ESID has been requested and will be submitted as soon as possible",
+  err_companion: "Accompanying person",
+  err_companion_age: "The accompanying person must be an adult (18 or older).",
+  err_pending_only_companion: "“ESID requested” is only possible for the accompanying person of a player",
+  warn_companion_link: "The registration was saved, but the accompanying person could not be linked for: ",
+  warn_companion_link2: ". Please open the link below and save again.",
   f_passport: "Passport / ID Number",
   f_verein: "Club",
   f_bundesland: "Federal State",
@@ -534,7 +544,17 @@ de: {
   f_gender: 'Geschlecht <span class="req">*</span>',
   f_member_id: 'Mitglieds-ID / ESID <span class="req">*</span>',
   f_member_id_ph: "ES473686007",
-  f_member_id_hint: "Format: ES + 9 Ziffern",
+  f_member_id_hint: 'Format: ES + 9 Ziffern<br>Noch keine ESID? <a href="https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">Hier beantragen (Europäischer Squashverband ESF)</a>',
+  f_companion: 'Begleitperson auf dem Turnier <span class="req">*</span>',
+  f_companion_hint: "Trainer, Elternteil oder Supporter aus dieser Gruppe",
+  ph_companion: "– Begleitperson wählen –",
+  ph_companion_none: "– Bitte zuerst Trainer, Elternteil oder Supporter zur Gruppe hinzufügen –",
+  f_esid_pending: "ESID ist beantragt und wird schnellstens nachgereicht",
+  err_companion: "Begleitperson",
+  err_companion_age: "Die Begleitperson muss volljährig sein (mindestens 18 Jahre).",
+  err_pending_only_companion: "„ESID beantragt“ geht nur bei der Begleitperson eines Spielers",
+  warn_companion_link: "Die Anmeldung ist gespeichert, die Begleitperson konnte aber nicht verknüpft werden bei: ",
+  warn_companion_link2: ". Bitte öffne den Link unten und speichere noch einmal.",
   f_passport: "Reisepass- / Ausweisnummer",
   f_verein: "Verein",
   f_bundesland: "Bundesland",
@@ -867,6 +887,7 @@ async function init() {
   await loadRoomAvailability();
   await loadHotels();
   await loadRoleConfig();
+  await initCompanion();
 
   // Bearbeitungs-Link: ?edit=TOKEN lädt die komplette bestehende Gruppen-Anmeldung zum
   // Ändern, statt neue Teilnehmer anzulegen. Der Token wird beim ersten Absenden erzeugt
@@ -890,6 +911,7 @@ async function init() {
       editR.data.forEach(function(p) {
         var domId = addParticipantRow();
         dbIdByParticipantId[domId] = p.id;
+        storedByDom[domId] = p;
         prefillGroupParticipant(domId, p);
       });
       suppressAutoShare = false;
@@ -904,6 +926,8 @@ async function init() {
       refreshAllShareSelects();
       restoreRoomShares(editR.data);
       refreshAllShareSelects();
+      participantIds.forEach(function(d) { var e = document.getElementById('p_roomtype_' + d); storedRoomByDom[d] = e ? e.value : ''; });
+      await loadCompanionState(editParam);
       renderGroupPaymentSummary();
       return;
     } else {
@@ -1182,6 +1206,124 @@ async function loadWithdrawalPolicyText() {
   } catch (e) { /* ohne Policy wird die Variable einfach leer übergeben */ }
 }
 
+// ===== BEGLEITPERSON =====
+// Pro Spieler wird eine erwachsene Person aus der Gruppe (Coach, Parent, Supporter) gewählt.
+// Ohne das SQL (sql-begleitperson.sql) bleibt das Formular wie bisher.
+var companionReady = false;
+var COMPANION_ROLES = ['Coach', 'Parent', 'Supporter'];
+var storedByDom = {};       // DOM-ID -> geladener Datensatz (nur über den Änderungslink)
+var storedRoomByDom = {};   // DOM-ID -> Zimmertyp, wie er beim Öffnen im Formular stand
+var companionExternal = {}; // DOM-ID -> Name einer verknüpften Begleitperson außerhalb dieser Gruppe
+
+async function initCompanion() {
+  try {
+    var r = await db.rpc('pub_companion_info', { p_token: '', p_event: String(eventId) });
+    companionReady = !r.error;
+  } catch (e) { companionReady = false; }
+}
+function roleOf(id) { return (document.getElementById('p_role_' + id) || {}).value || ''; }
+function companionCandidates() { return participantIds.filter(function(x) { return COMPANION_ROLES.indexOf(roleOf(x)) !== -1; }); }
+function refreshCompanionFields() {
+  if (!companionReady) return;
+  var cands = companionCandidates(), rl = ROLE_LABELS[LANG] || ROLE_LABELS.en;
+  participantIds.forEach(function(id) {
+    var wrap = document.getElementById('p_companion_wrap_' + id), sel = document.getElementById('p_companion_' + id), pend = document.getElementById('p_esidpending_wrap_' + id);
+    if (!wrap || !sel || !pend) return;
+    wrap.style.display = roleOf(id) === 'Player' ? '' : 'none';
+    var cand = cands.indexOf(id) !== -1;
+    pend.style.display = cand ? '' : 'none';
+    if (!cand) document.getElementById('p_esidpending_' + id).checked = false;
+    var cur = sel.value;
+    sel.innerHTML = '';
+    var add = function(val, txt) { var o = document.createElement('option'); o.value = val; o.textContent = txt; sel.appendChild(o); };
+    add('', cands.length ? t('ph_companion') : t('ph_companion_none'));
+    if (companionExternal[id]) add('ext', companionExternal[id]);
+    cands.forEach(function(c) { var r = roleOf(c); add(String(c), participantLabel(c) + ' (' + (rl[r] || r) + ')'); });
+    sel.value = cur;
+    if (sel.selectedIndex < 0) sel.value = '';
+  });
+}
+async function loadCompanionState(token) {
+  if (!companionReady) return;
+  var r = await db.rpc('pub_companion_info', { p_token: token, p_event: String(eventId) });
+  var domBy = {}; participantIds.forEach(function(d) { if (dbIdByParticipantId[d]) domBy[dbIdByParticipantId[d]] = d; });
+  (r.data || []).forEach(function(x) { if (x.companion_id && !domBy[x.companion_id] && domBy[x.id]) companionExternal[domBy[x.id]] = x.companion_name || 'OK'; });
+  refreshCompanionFields();
+  (r.data || []).forEach(function(x) {
+    var d = domBy[x.id]; if (!d) return;
+    if (x.companion_id) document.getElementById('p_companion_' + d).value = domBy[x.companion_id] ? String(domBy[x.companion_id]) : 'ext';
+    if (x.esid_pending) document.getElementById('p_esidpending_' + d).checked = true;
+  });
+}
+function esidPending(id) {
+  var c = document.getElementById('p_esidpending_' + id);
+  return companionReady && !!c && c.checked && COMPANION_ROLES.indexOf(roleOf(id)) !== -1 && !document.getElementById('p_member_id_' + id).value.trim();
+}
+function isChosenCompanion(id) {
+  return participantIds.some(function(p) { return roleOf(p) === 'Player' && document.getElementById('p_companion_' + p).value === String(id); });
+}
+// Prüft Begleitpersonen und „ESID beantragt“ für die ganze Gruppe
+function validateCompanions() {
+  var errs = [];
+  if (!companionReady) return errs;
+  participantIds.forEach(function(id, i) {
+    var label = t('pt_participant_prefix') + (i + 1) + ': ';
+    if (roleOf(id) === 'Player') {
+      var sel = document.getElementById('p_companion_' + id);
+      if (!sel.value) { errs.push(label + t('err_companion')); sel.classList.add('error'); } else sel.classList.remove('error');
+    } else if (esidPending(id) && !isChosenCompanion(id)) errs.push(label + t('err_pending_only_companion'));
+    if (isChosenCompanion(id)) {
+      var dob = document.getElementById('p_dob_' + id).value;
+      if (dob) {
+        var b = new Date(dob), lim = new Date(b.getFullYear() + 18, b.getMonth(), b.getDate());
+        if (lim > (eventEndDate || new Date())) errs.push(label + t('err_companion_age'));
+      }
+    }
+  });
+  return errs;
+}
+// Verknüpft nach dem Speichern jeden Spieler mit seiner Begleitperson. Liefert die Namen, bei denen es nicht ging.
+async function linkCompanions(dbIds, token) {
+  var failed = [];
+  if (!companionReady) return failed;
+  for (var i = 0; i < participantIds.length; i++) {
+    var id = participantIds[i], val = roleOf(id) === 'Player' ? document.getElementById('p_companion_' + id).value : '';
+    if (!val || val === 'ext') continue;
+    var ok = false;
+    for (var n = 0; n < 2 && !ok; n++) {
+      var r = await db.rpc('pub_set_companion', { p_player: dbIds[id], p_token: token, p_companion: dbIds[val], p_companion_token: token, p_esid_pending: esidPending(val) });
+      ok = !r.error && !!(r.data && r.data.ok);
+    }
+    if (!ok) failed.push(participantLabel(id));
+  }
+  return failed;
+}
+
+// Bestehende Anmeldung: Zahlungsstatus nie anfassen, Zimmer/Preis nur bei neuer Auswahl ändern.
+function roomUnchanged(id) {
+  var e = document.getElementById('p_roomtype_' + id);
+  return !!(storedByDom[id] && storedRoomByDom[id] && e && e.value === storedRoomByDom[id]);
+}
+// Notizen einer bestehenden Anmeldung behalten; nur die automatischen Zimmer-Hinweise werden neu geschrieben.
+function keptMemo(id) {
+  var m = storedByDom[id] && storedByDom[id].memo;
+  if (!m) return null;
+  return String(m).split('|').map(function(x) { return x.trim(); }).filter(function(x) {
+    return x && !/^(⏰ Registered after deadline|(👥\s*)?(teilt zimmer mit|sharing room with):|(🛏\s*)?(requested room type|gewünschter zimmertyp):)/i.test(x);
+  }).join(' | ') || null;
+}
+function rowForUpdate(row, id) {
+  var o = Object.assign({}, row), s = storedByDom[id] || {};
+  delete o.payment_status; delete o.id;
+  if (o.package === s.package) {
+    Object.keys(o).forEach(function(k) { if (k === 'package_price' || /^meal_/.test(k)) delete o[k]; });
+    var w = document.getElementById('p_roomtype_wrap_' + id);
+    if (w && w.style.display === 'none') ['room_type', 'hotel', 'checkin', 'checkout', 'room_share_with'].forEach(function(k) { delete o[k]; });
+  }
+  if (o.confirmation_letter_type && o.confirmation_letter_type === s.confirmation_letter_type) delete o.confirmation_letter_price;
+  return o;
+}
+
 function prefillGroupLeader(p) {
   function setVal(fid, val) { var el = document.getElementById(fid); if (el && val !== null && val !== undefined) el.value = val; }
   setVal('g_lastname', p.group_leader_lastname);
@@ -1248,6 +1390,8 @@ function prefillGroupParticipant(id, p) {
       }
     }
   }
+  var hoG = document.getElementById('p_hotel_' + id);
+  if (p.hotel && hoG && !Array.prototype.some.call(hoG.options, function(o) { return o.value === p.hotel; })) { var oH = document.createElement('option'); oH.value = p.hotel; oH.textContent = p.hotel; hoG.appendChild(oH); }
   setVal('p_hotel_' + id, p.hotel); setVal('p_checkin_' + id, p.checkin); setVal('p_checkout_' + id, p.checkout);
   // Ohne gespeicherten Wert „Nein" setzen — '' gibt es als Option nicht, das Feld war dann leer
   var visaEl = document.getElementById('p_visa_' + id); if (visaEl) visaEl.value = (p.visa === 'Ja') ? 'Ja' : 'Nein';
@@ -1478,7 +1622,7 @@ function addParticipantRow() {
     + '<div class="form-group"><label data-i18n="f_country">' + t('f_country') + '</label><select id="p_country_' + id + '"></select></div>'
     + '<div class="form-group"><label data-i18n="f_dob">' + t('f_dob') + '</label><input type="date" id="p_dob_' + id + '" onchange="calcAgeCategory(' + id + ')" /></div>'
     + '<div class="form-group"><label data-i18n="f_gender">' + t('f_gender') + '</label><select id="p_gender_' + id + '" onchange="calcAgeCategory(' + id + ')"></select></div>'
-    + '<div class="form-group"><label data-i18n="f_member_id">' + t('f_member_id') + '</label><input type="text" id="p_member_id_' + id + '" data-i18n-ph="f_member_id_ph" placeholder="' + t('f_member_id_ph') + '" onblur="checkPlayerBlocked(' + id + ')" /><div class="esid-hint" data-i18n="f_member_id_hint">' + t('f_member_id_hint') + '</div><div id="p_blockedbanner_' + id + '" style="display:none;margin-top:8px;background:#fdecea;color:#7a1a1a;border:1px solid #f5b3ac;border-radius:8px;padding:12px 14px;font-size:13px"></div></div>'
+    + '<div class="form-group"><label data-i18n="f_member_id">' + t('f_member_id') + '</label><input type="text" id="p_member_id_' + id + '" data-i18n-ph="f_member_id_ph" placeholder="' + t('f_member_id_ph') + '" onblur="checkPlayerBlocked(' + id + ')" /><div class="esid-hint" data-i18n="f_member_id_hint">' + t('f_member_id_hint') + '</div><label class="checkbox-row" id="p_esidpending_wrap_' + id + '" style="display:none;margin-top:6px;font-weight:400"><input type="checkbox" id="p_esidpending_' + id + '" style="width:18px;height:18px;flex-shrink:0" /><span data-i18n="f_esid_pending">' + t('f_esid_pending') + '</span></label><div id="p_blockedbanner_' + id + '" style="display:none;margin-top:8px;background:#fdecea;color:#7a1a1a;border:1px solid #f5b3ac;border-radius:8px;padding:12px 14px;font-size:13px"></div></div>'
     + '<div class="form-group"><label data-i18n="f_passport">' + t('f_passport') + '</label><input type="text" id="p_passport_id_' + id + '" /></div>'
     + '<div class="form-group"><label data-i18n="f_verein">' + t('f_verein') + '</label><input type="text" id="p_verein_' + id + '" placeholder="Club / Verein" /></div>'
     + '<div class="form-group"><label data-i18n="f_bundesland">' + t('f_bundesland') + '</label><select id="p_bundesland_' + id + '"><option value="">–</option><option>Baden-Württemberg</option><option>Bayern</option><option>Berlin</option><option>Brandenburg</option><option>Bremen</option><option>Hamburg</option><option>Hessen</option><option>Mecklenburg-Vorpommern</option><option>Niedersachsen</option><option>Nordrhein-Westfalen</option><option>Rheinland-Pfalz</option><option>Saarland</option><option>Sachsen</option><option>Sachsen-Anhalt</option><option>Schleswig-Holstein</option><option>Thüringen</option></select></div>'
@@ -1490,6 +1634,7 @@ function addParticipantRow() {
       + '<div class="esid-hint" data-i18n="hint_official_code">' + t('hint_official_code') + '</div>'
     + '</div>'
     + '<div class="form-group"><label data-i18n="f_age_category">' + t('f_age_category') + '</label><select id="p_events_' + id + '" onchange="checkAgeMatch(' + id + ')"><option value="">' + t('ph_auto_select') + '</option></select><div class="esid-hint" id="p_age_hint_' + id + '"></div></div>'
+    + '<div class="form-group full" id="p_companion_wrap_' + id + '" style="display:none"><label for="p_companion_' + id + '" data-i18n="f_companion">' + t('f_companion') + '</label><select id="p_companion_' + id + '"></select><div class="esid-hint" data-i18n="f_companion_hint">' + t('f_companion_hint') + '</div></div>'
     + '<div class="form-group full"><label data-i18n="f_photo">' + t('f_photo') + '</label>'
       + '<div style="font-size:12px;color:#8a93a6;margin-bottom:8px" data-i18n="f_photo_hint">' + t('f_photo_hint') + '</div>'
       + '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">'
@@ -1678,6 +1823,8 @@ async function loadRoleConfig() {
   if (cfgR.data && cfgR.data[0]) {
     try { cfg = JSON.parse(cfgR.data[0].value) || {}; } catch(e) {}
   }
+  // Begleitpersonen dürfen auch als Supporter angemeldet sein
+  if (allRoles.indexOf('Supporter') === -1) allRoles = allRoles.concat(['Supporter']);
   ROLE_CATEGORY_MAP = {};
   ROLES_REQUIRING_CODE = [];
   allRoles.forEach(function(role) {
@@ -1732,7 +1879,12 @@ function populatePackageSelect(id) {
   var filterWord = null, emptyMsg = t('hint_no_packages');
   if (role === 'Player') { filterWord = 'player'; emptyMsg = t('hint_no_player_packages'); }
   else if (ADULT_ROLES.indexOf(role) !== -1) { filterWord = 'adult'; emptyMsg = t('hint_no_adult_packages'); }
-  var list = filterWord ? packagesCache.filter(function(p) { return (p.category || '').toLowerCase().indexOf(filterWord) !== -1; }) : packagesCache;
+  var list = filterWord ? packagesCache.filter(function(p) { var c = (p.category || '').toLowerCase(); return c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1); }) : packagesCache;
+  // Änderungslink: das gebuchte Package bleibt wählbar, auch wenn es sonst nicht (mehr) angeboten wird
+  var st = storedByDom[id];
+  if (st && st.package && role === st.role && !list.some(function(p) { return p.code === st.package; })) {
+    list = list.concat([packagesCache.find(function(p) { return p.code === st.package; }) || { code: st.package, price: st.package_price, category: '' }]);
+  }
   if (!list.length) { sel.innerHTML = '<option value="">' + emptyMsg + '</option>'; return; }
   sel.innerHTML = '<option value="">' + t('ph_select_package') + '</option>' + list.map(function(p) {
     return '<option value="' + p.code + '" data-price="' + (p.price || 0) + '">' + (p.category ? p.category + ' – ' : '') + p.code + ' (€ ' + parseFloat(p.price || 0).toFixed(2) + ')</option>';
@@ -2091,6 +2243,7 @@ function getRoommateNames(id) {
 }
 
 function refreshAllShareSelects() {
+  refreshCompanionFields();
   var labels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
   participantIds.forEach(function(id, idx) {
     var sel = document.getElementById('p_shareroom_' + id);
@@ -2282,6 +2435,7 @@ function onRoleChange(id) {
   populateShirtSelect(id);
   populatePackageSelect(id);
   populateRoomTypeSelect(id);
+  refreshCompanionFields();
 }
 
 function populateShirtSelect(id) {
@@ -2318,6 +2472,7 @@ function buildRegistrationSummaryText(row, roomTypeLabel, travelRelevant) {
   add('Email', row.email);
   add('Role', row.role);
   add('Age Category / Event', row.events);
+  add('Accompanying Person', row._companion);
   add('Shirt Size', row.shirt);
 
   var hasHotelInfo = !!(roomTypeLabel || row.room_type || row.hotel || row.checkin || row.checkout);
@@ -2475,6 +2630,7 @@ async function submitGroupRegistration() {
 
     var _reqChecks = [];
     REG_FIELD_DEFS.forEach(function(fd) {
+      if (fd.key === 'member_id' && esidPending(id)) return;
       if (regFieldRequired(fd.key, fd.def) && document.getElementById('p_' + fd.key + '_' + id)) {
         var lbl = t(fd.i18n).replace(/<[^>]+>/g, '').replace('*', '').trim();
         _reqChecks.push(['p_' + fd.key + '_' + id, label + ': ' + lbl]);
@@ -2545,7 +2701,8 @@ async function submitGroupRegistration() {
     var roomType = document.getElementById('p_roomtype_' + id).value || null;
     // Gezählt werden ZIMMER, nicht Personen: Zimmerpartner (roomShareOf) belegen kein eigenes
     // Zimmer, ein Doppelzimmer-Paar zählt also als 1 Zimmer.
-    if (roomType && !roomShareOf[id]) requestedRoomCounts[roomType] = (requestedRoomCounts[roomType] || 0) + 1;
+    var keepRoom = roomUnchanged(id);
+    if (roomType && !roomShareOf[id] && !keepRoom) requestedRoomCounts[roomType] = (requestedRoomCounts[roomType] || 0) + 1;
 
     var individualOpen = document.getElementById('p_travelfields_' + id).classList.contains('open');
     var travel = (!useSameTravel || individualOpen) ? {
@@ -2590,7 +2747,7 @@ async function submitGroupRegistration() {
     var roomTypeLabels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
     var roommates = getRoommateNames(id);
     var roomMemoParts = [];
-    if (isPastDeadline && roomType) roomMemoParts.push(t('note_requested_room') + ': ' + (roomTypeLabels[roomType] || roomType));
+    if (roomType && (keepRoom ? storedByDom[id].room_type === 'Warteliste' && roomType !== 'Warteliste' : isPastDeadline)) roomMemoParts.push(t('note_requested_room') + ': ' + (roomTypeLabels[roomType] || roomType));
     if (roommates && roommates.length) roomMemoParts.push(t('note_sharing_with') + ': ' + roommates.join(', '));
     var roomMemo = roomMemoParts.length ? roomMemoParts.join(' | ') : null;
 
@@ -2604,7 +2761,7 @@ async function submitGroupRegistration() {
       room_share_with: roomShareColumnAvailable ? (roomShareOf[id] ? (dbIdForDom[roomShareOf[id]] || null) : null) : undefined,
       event_id: eventId,
       lastname: pLast, firstname: pFirst, country: pCountry,
-      dob: pDob || null, gender: pGender, member_id: pEsid,
+      dob: pDob || null, gender: pGender, member_id: pEsid || (esidPending(id) ? null : ''),
       passport_id: (needsLetter ? v('p_visa_passport_number_' + id) : null) || v('p_passport_id_' + id) || null,
       mobile: normalizeMobile(v('p_mobile_' + id)) || gMobileNormalized || null,
       email: v('p_email_' + id) || v('g_email') || null,
@@ -2612,7 +2769,7 @@ async function submitGroupRegistration() {
       verein: v('p_verein_' + id) || null, bundesland: v('p_bundesland_' + id) || null,
       shirt: v('p_shirt_' + id) || null,
       package: pPackage, package_price: packagePrice,
-      room_type: isPastDeadline ? 'Warteliste' : roomType,
+      room_type: keepRoom ? storedByDom[id].room_type : (isPastDeadline ? 'Warteliste' : roomType),
       hotel: v('p_hotel_' + id) || null,
       checkin: v('p_checkin_' + id) || null,
       checkout: v('p_checkout_' + id) || null,
@@ -2639,11 +2796,13 @@ async function submitGroupRegistration() {
       visa_date_of_expiry: needsLetter ? (v('p_date_of_expiry_' + id) || null) : null,
       confirmation_letter_type: needsLetter ? (letterSel.value || null) : null,
       confirmation_letter_price: letterOpt ? (parseFloat(letterOpt.getAttribute('data-price')) || null) : null,
-      memo: [(isPastDeadline ? '⏰ Registered after deadline' : null), roomMemo, v('g_memo')].filter(Boolean).join(' | ') || null,
+      memo: [((storedByDom[id] ? /⏰ Registered after deadline/.test(storedByDom[id].memo || '') : isPastDeadline) ? '⏰ Registered after deadline' : null), roomMemo, keptMemo(id), v('g_memo')].filter(Boolean).join(' | ') || null,
       payment_status: 'Pending',
       updated_at: new Date().toISOString()
     });
   }
+
+  errors = errors.concat(validateCompanions());
 
   var needsAccessCode = rows.some(function(r) { return r.package === 'T'; });
   if (needsAccessCode) {
@@ -2659,6 +2818,7 @@ async function submitGroupRegistration() {
 
   var errBox = document.getElementById('errorBox');
   if (errors.length) {
+    errBox.style.background = errBox.style.color = errBox.style.borderColor = '';
     errBox.style.display = 'block';
     errBox.innerHTML = t('err_fix_following') + '\n• ' + errors.join('\n• ');
     errBox.scrollIntoView({ behavior: 'smooth' });
@@ -2777,10 +2937,12 @@ async function submitGroupRegistration() {
       });
       var ir = await db.rpc('pub_insert_participants', { p_rows: newRows });
       if (ir.error) updateErrors.push(ir.error.message);
+      // Bei erneutem Speichern nicht noch einmal anlegen
+      else participantIds.forEach(function(d) { if (!dbIdByParticipantId[d]) dbIdByParticipantId[d] = dbIdForDom[d]; });
     }
     for (var _ui = 0; _ui < updRows.length; _ui++) {
-      var rowCopy = Object.assign({}, updRows[_ui]);
-      var rowId = rowCopy.id; delete rowCopy.id;
+      var rowId = updRows[_ui].id;
+      var rowCopy = rowForUpdate(updRows[_ui], participantIds.find(function(d) { return dbIdForDom[d] === rowId; }));
       var ur = await db.rpc('pub_update_participant', { p_id: rowId, p_token: groupEditToken, p_row: rowCopy });
       if (ur.error) updateErrors.push(ur.error.message);
     }
@@ -2796,6 +2958,13 @@ async function submitGroupRegistration() {
     errBox.scrollIntoView({ behavior: 'smooth' });
     return;
   }
+
+  var companionFailed = await linkCompanions(dbIdForDom, sharedEditToken);
+  if (companionReady) participantIds.forEach(function(d) {
+    if (roleOf(d) !== 'Player') return;
+    var c = document.getElementById('p_companion_' + d), rw = rows.find(function(x) { return x.id === dbIdForDom[d]; });
+    if (rw && c.value) rw._companion = c.value === 'ext' ? companionExternal[d] : participantLabel(parseInt(c.value, 10));
+  });
 
   // Bestätigungsmail: EINE Mail an den Group Leader mit allen Teilnehmern der Gruppe.
   // Die einzelnen Teilnehmer bekommen bewusst KEINE eigene Mail — bei Gruppenanmeldungen
@@ -2854,6 +3023,12 @@ async function submitGroupRegistration() {
   if (typeof dupNames !== 'undefined' && dupNames.length && dupNoteBox) {
     dupNoteBox.style.display = 'block';
     dupNoteBox.innerHTML = t('note_esid_review_success') + '<br>• ' + dupNames.join('<br>• ');
+  }
+  if (companionFailed.length) {
+    var cf = document.createElement('div');
+    cf.style.cssText = 'margin-top:14px;background:#fdecea;color:#7a1a1a;border:1px solid #f5b3ac;border-radius:8px;padding:12px 16px;font-size:13px;text-align:left';
+    cf.textContent = t('warn_companion_link') + companionFailed.join(', ') + t('warn_companion_link2');
+    document.getElementById('successBox').appendChild(cf);
   }
   var linkBox = document.getElementById('successEditLinkBox');
   var linkAnchor = document.getElementById('successEditLinkAnchor');

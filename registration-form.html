@@ -91,6 +91,7 @@
       <span data-i18n="success_edit_hint">📌 Want to change something later? Save this link (it was also sent to you by email):</span><br>
       <a id="successEditLinkAnchor" href="#" style="word-break:break-all;color:#1e7a34;font-weight:600"></a>
     </div>
+    <div id="successCompanionNote" style="display:none;margin-top:14px;border-radius:8px;padding:12px 16px;font-size:13px;text-align:left"></div>
   </div>
 
   <div id="rejectionBox" style="display:none;background:#fdecea;border:1px solid #f5b5ae;border-radius:12px;padding:28px 26px;color:#7a1c12;text-align:left;line-height:1.6">
@@ -121,6 +122,7 @@
             <select id="r_gender" onchange="calcAgeCategory()"></select>
           </div>
           <div class="form-group"><label data-i18n="f_member_id">Member ID / ESID <span class="req">*</span></label><input type="text" id="r_member_id" placeholder="e.g. ES473686007" pattern="ES[0-9]{9}" onblur="checkPlayerBlocked()" /><div class="esid-hint" data-i18n="f_member_id_hint">Format: ES + 9 digits, e.g. ES473686007</div>
+            <label class="checkbox-row" id="r_self_pending_wrap" style="display:none;margin-top:6px"><input type="checkbox" id="r_self_pending" /><span data-i18n="c_self_pending"></span></label>
             <div id="blockedPlayerBanner" style="display:none;margin-top:8px;background:#fdecea;color:#7a1a1a;border:1px solid #f5b3ac;border-radius:8px;padding:12px 14px;font-size:13px"></div>
           </div>
           <div class="form-group"><label data-i18n="f_passport">Passport / ID Number</label><input type="text" id="r_passport_id" /></div>
@@ -255,6 +257,40 @@
           <div class="form-group"><label data-i18n="f_departure_time">Departure Time</label><input type="time" id="r_departure_time" oninput="updateAirportTransfer()" /></div>
           <div class="form-group"><label data-i18n="f_flight_out">Outgoing Flight No.</label><input type="text" id="r_flight_out" data-i18n-ph="flight_out_ph" placeholder="e.g. LH5678" /></div>
         </div>
+      </div>
+    </div>
+
+    <!-- BEGLEITPERSON (nur bei Spielern) -->
+    <div class="card" id="companionCard" style="display:none">
+      <div class="card-header"><span data-i18n="c_header"></span></div>
+      <div class="card-body">
+        <p style="font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:14px" data-i18n="c_intro"></p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px" role="radiogroup" aria-label="Accompanying person">
+          <label class="checkbox-row" id="c_mode_keep_row" style="display:none"><input type="radio" name="c_mode" value="keep" onchange="onCompanionModeChange()" /><span><span data-i18n="c_mode_keep"></span><strong id="c_keep_name"></strong></span></label>
+          <label class="checkbox-row"><input type="radio" name="c_mode" value="new" checked onchange="onCompanionModeChange()" /><span data-i18n="c_mode_new"></span></label>
+          <label class="checkbox-row"><input type="radio" name="c_mode" value="pending" onchange="onCompanionModeChange()" /><span data-i18n="c_mode_pending"></span></label>
+          <label class="checkbox-row"><input type="radio" name="c_mode" value="existing" onchange="onCompanionModeChange()" /><span data-i18n="c_mode_existing"></span></label>
+        </div>
+        <div class="form-grid">
+          <div class="form-group cnew"><label for="c_lastname" data-i18n="f_lastname"></label><input type="text" id="c_lastname" /></div>
+          <div class="form-group cnew"><label for="c_firstname" data-i18n="f_firstname"></label><input type="text" id="c_firstname" /></div>
+          <div class="form-group" id="c_member_id_wrap"><label for="c_member_id" data-i18n="c_esid"></label><input type="text" id="c_member_id" placeholder="e.g. ES473686007" /><div class="esid-hint" data-i18n="f_member_id_hint"></div></div>
+          <div class="form-group cnew"><label for="c_role" data-i18n="f_role"></label><select id="c_role"></select></div>
+          <div class="form-group cnew"><label for="c_pass" data-i18n="c_pass"></label><select id="c_pass" onchange="populateCompanionPackages()"><option value="Adult Pass">Adult Pass</option><option value="Supporter">Supporter</option></select></div>
+          <div class="form-group cnew"><label for="c_country" data-i18n="f_country"></label><select id="c_country"></select></div>
+          <div class="form-group cnew"><label for="c_dob" data-i18n="f_dob"></label><input type="date" id="c_dob" /></div>
+          <div class="form-group cnew"><label for="c_gender" data-i18n="f_gender"></label><select id="c_gender"></select></div>
+          <div class="form-group cnew"><label for="c_mobile" data-i18n="f_mobile"></label><input type="tel" id="c_mobile" placeholder="+49 151 …" /></div>
+          <div class="form-group cnew full"><label for="c_email" data-i18n="f_email"></label><input type="email" id="c_email" placeholder="your@email.com" /></div>
+          <div class="form-group cnew full"><label for="c_package" data-i18n="f_package"></label><select id="c_package" onchange="onCompanionPackageChange()"></select></div>
+          <div class="form-group full croom" id="c_share_wrap"><label class="checkbox-row"><input type="checkbox" id="c_share" onchange="updateCompanionRoomFields()" /><span data-i18n="c_share"></span></label></div>
+          <div class="form-group croom cownroom"><label for="c_roomtype" data-i18n="f_roomtype"></label><select id="c_roomtype"></select></div>
+          <div class="form-group croom cownroom"><label for="c_hotel" data-i18n="f_hotel"></label><select id="c_hotel"></select></div>
+          <div class="form-group croom"><label for="c_checkin" data-i18n="f_checkin"></label><input type="date" id="c_checkin" onchange="calcCompanionCheckout()" /></div>
+          <div class="form-group croom"><label for="c_checkout" data-i18n="f_checkout"></label><input type="date" id="c_checkout" /></div>
+        </div>
+        <div class="esid-hint" id="c_travel_note" style="display:none;margin-top:12px" data-i18n="c_travel_note"></div>
+        <div class="esid-hint cnew" style="margin-top:8px" data-i18n="c_mail_note"></div>
       </div>
     </div>
 
@@ -450,6 +486,8 @@ async function loadRoleConfig() {
   if (cfgR.data && cfgR.data[0]) {
     try { cfg = JSON.parse(cfgR.data[0].value) || {}; } catch(e) {}
   }
+  // Begleitpersonen dürfen auch als Supporter angemeldet sein
+  if (allRoles.indexOf('Supporter') === -1) allRoles = allRoles.concat(['Supporter']);
   ROLE_CATEGORY_MAP = {};
   ROLES_REQUIRING_CODE = [];
   allRoles.forEach(function(role) {
@@ -483,7 +521,31 @@ en: {
   f_dob: 'Date of Birth <span class="req">*</span>',
   f_gender: 'Gender <span class="req">*</span>',
   f_member_id: 'Member ID / ESID <span class="req">*</span>',
-  f_member_id_hint: "Format: ES + 9 digits, e.g. ES473686007",
+  f_member_id_hint: 'Format: ES + 9 digits, e.g. ES473686007<br>No ESID yet? <a href="https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">Apply here (European Squash Federation)</a>',
+  c_header: "🧑‍🤝‍🧑 Accompanying Person at the Tournament",
+  c_intro: "Every player needs an accompanying person at the tournament: a coach, a parent or a supporter. This person gets their own registration and pass.",
+  c_mode_new: "Register this person now, ESID available",
+  c_mode_pending: "Register this person now, ESID has been requested and will be submitted as soon as possible",
+  c_mode_existing: "This person is already registered for this tournament",
+  c_mode_keep: "Keep the accompanying person: ",
+  c_esid: 'ESID of the accompanying person <span class="req">*</span>',
+  c_pass: 'Pass <span class="req">*</span>',
+  c_share: "Shares the room with the player",
+  c_travel_note: "The travel details of the player are used for this person as well. They can be changed later via this person's own link.",
+  c_mail_note: "This person receives a separate confirmation email and has to confirm the registration.",
+  c_own_payment: "Accompanying person (separate registration)",
+  c_err_prefix: "Accompanying person: ",
+  c_err_not_found: "No registration found for this ESID. Please register the person here or check the ESID.",
+  c_err_not_adult: "The person with this ESID is not registered as coach, parent or supporter.",
+  c_err_already: "This ESID is already registered for the tournament. Please choose \"already registered\".",
+  c_err_same_esid: "The ESID must be different from the player's ESID.",
+  c_err_age: "The accompanying person must be an adult (18 or older).",
+  c_err_blocked: "This person is currently blocked from registering.",
+  c_err_link: "Your registration was saved, but the accompanying person could not be linked. Please submit again.",
+  c_err_link_new: "Your registration was saved, but the accompanying person could not be linked. Please open the link below and enter the person again.",
+  c_success: "Accompanying person registered: ",
+  c_success_linked: "The accompanying person has been linked.",
+  c_self_pending: "My ESID has been requested and will be submitted as soon as possible",
   f_passport: "Passport / ID Number",
   f_verein: "Club",
   f_bundesland: "Federal State",
@@ -629,7 +691,31 @@ de: {
   f_dob: 'Geburtsdatum <span class="req">*</span>',
   f_gender: 'Geschlecht <span class="req">*</span>',
   f_member_id: 'Mitglieds-ID / ESID <span class="req">*</span>',
-  f_member_id_hint: "Format: ES + 9 Ziffern, z. B. ES473686007",
+  f_member_id_hint: 'Format: ES + 9 Ziffern, z. B. ES473686007<br>Noch keine ESID? <a href="https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">Hier beantragen (Europäischer Squashverband ESF)</a>',
+  c_header: "🧑‍🤝‍🧑 Begleitperson auf dem Turnier",
+  c_intro: "Jeder Spieler braucht auf dem Turnier eine Begleitperson: Trainer, Elternteil oder Supporter. Sie bekommt eine eigene Anmeldung und einen eigenen Pass.",
+  c_mode_new: "Person jetzt anmelden, ESID ist vorhanden",
+  c_mode_pending: "Person jetzt anmelden, ESID ist beantragt und wird schnellstens nachgereicht",
+  c_mode_existing: "Person ist für dieses Turnier schon angemeldet",
+  c_mode_keep: "Begleitperson beibehalten: ",
+  c_esid: 'ESID der Begleitperson <span class="req">*</span>',
+  c_pass: 'Pass <span class="req">*</span>',
+  c_share: "Teilt das Zimmer mit dem Spieler",
+  c_travel_note: "Für die Begleitperson gelten dieselben Reisedaten wie für den Spieler. Sie lassen sich später über ihren eigenen Link ändern.",
+  c_mail_note: "Die Begleitperson bekommt eine eigene Bestätigungsmail und muss ihre Anmeldung bestätigen.",
+  c_own_payment: "Begleitperson (eigene Anmeldung)",
+  c_err_prefix: "Begleitperson: ",
+  c_err_not_found: "Zu dieser ESID gibt es keine Anmeldung. Bitte melde die Person hier an oder prüfe die ESID.",
+  c_err_not_adult: "Die Person mit dieser ESID ist nicht als Trainer, Elternteil oder Supporter angemeldet.",
+  c_err_already: "Diese ESID ist für das Turnier schon angemeldet. Bitte wähle „schon angemeldet“.",
+  c_err_same_esid: "Die ESID muss sich von der ESID des Spielers unterscheiden.",
+  c_err_age: "Die Begleitperson muss volljährig sein (mindestens 18 Jahre).",
+  c_err_blocked: "Diese Person ist derzeit für die Anmeldung gesperrt.",
+  c_err_link: "Deine Anmeldung ist gespeichert, die Begleitperson konnte aber nicht verknüpft werden. Bitte noch einmal absenden.",
+  c_err_link_new: "Deine Anmeldung ist gespeichert, die Begleitperson konnte aber nicht verknüpft werden. Bitte öffne den Link unten und trage sie noch einmal ein.",
+  c_success: "Begleitperson angemeldet: ",
+  c_success_linked: "Die Begleitperson ist verknüpft.",
+  c_self_pending: "Meine ESID ist beantragt und wird schnellstens nachgereicht",
   f_passport: "Reisepass- / Ausweisnummer",
   f_verein: "Verein",
   f_bundesland: "Bundesland",
@@ -822,6 +908,7 @@ function refreshDynamicTranslations() {
   renderAgeHint(computeAgeInfo());
   updateRoomPartnerFields();
   if (document.getElementById('r_visa').value === 'Ja') populateLetterTypeSelect();
+  populateCompanionSelects();
   renderPaymentSummary();
 }
 
@@ -974,6 +1061,7 @@ async function init() {
   await loadPackages();
   await loadRoomAvailability();
   await loadHotels();
+  await initCompanion();
   populateEventsSelect();
   renderPaymentSummary();
 
@@ -996,7 +1084,9 @@ async function init() {
 
       editingParticipantId = editR.data.id;
       editToken = editParam;
+      storedReg = editR.data;
       prefillFormForEdit(editR.data);
+      await loadCompanionState(editParam);
     } else {
       var eb2 = document.getElementById('errorBox');
       if (eb2) { eb2.style.display = 'block'; eb2.innerHTML = '⚠️ Bearbeitungs-Link ungültig oder abgelaufen. Bitte wende dich an die Turnierleitung.'; }
@@ -1205,6 +1295,266 @@ function showEndorsementRejection(reason) {
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 
+// ===== BEGLEITPERSON =====
+// Jeder Spieler nennt eine Begleitperson (Coach, Parent oder Supporter) mit eigener Anmeldung.
+// Ohne das SQL (sql-begleitperson.sql) bleibt das Formular beim bisherigen Stand mit den freien Coach-Feldern.
+var companionReady = false;
+var COMPANION_ROLES = ['Parent', 'Coach', 'Supporter'];
+var storedReg = null;        // geladene Anmeldung (nur über den Änderungslink)
+var storedRoomChoice = null; // Zimmertyp, wie er beim Öffnen im Formular stand
+var companionStored = null;  // bereits verknüpfte Begleitperson
+var roomShareAvailable = false;
+var companionCreated = null; // angelegt, aber noch nicht verknüpft (nächster Versuch legt niemanden doppelt an)
+
+function cPlain(key) { return t(key).replace(/<[^>]+>/g, '').replace('*', '').trim(); }
+function companionMode() { var el = document.querySelector('input[name="c_mode"]:checked'); return el ? el.value : 'new'; }
+function setCompanionMode(m) { var el = document.querySelector('input[name="c_mode"][value="' + m + '"]'); if (el) el.checked = true; onCompanionModeChange(); }
+function companionNeeded() { return companionReady && document.getElementById('r_role').value === 'Player'; }
+
+async function initCompanion() {
+  try {
+    var r = await db.rpc('pub_companion_info', { p_token: '', p_event: String(eventId) });
+    companionReady = !r.error;
+  } catch (e) { companionReady = false; }
+  if (!companionReady) return;
+  try {
+    var s = await db.rpc('pub_participant_has_column', { p_col: 'room_share_with' });
+    roomShareAvailable = !s.error && s.data === true;
+  } catch (e) { roomShareAvailable = false; }
+  document.getElementById('r_coach_group').style.display = 'none';
+  populateCompanionSelects();
+  // Land des Spielers als Vorschlag übernehmen
+  document.getElementById('r_country').addEventListener('change', function() { var c = document.getElementById('c_country'); if (!c.value) c.value = v('r_country'); });
+  onCompanionModeChange();
+  updateCompanionCard();
+}
+
+function populateCompanionSelects() {
+  if (!companionReady) return;
+  function fill(id, html) { var el = document.getElementById(id), cur = el.value; el.innerHTML = html; if (cur) el.value = cur; }
+  var gl = GENDER_LABELS[LANG] || GENDER_LABELS.en, rl = ROLE_LABELS[LANG] || ROLE_LABELS.en;
+  fill('c_country', countryOptionsHtml());
+  fill('c_gender', '<option value="">' + t('ph_select') + '</option><option value="Weiblich">' + gl.Weiblich + '</option><option value="Männlich">' + gl['Männlich'] + '</option>');
+  fill('c_role', '<option value="">' + t('ph_select') + '</option>' + COMPANION_ROLES.map(function(r) { return '<option value="' + r + '">' + (rl[r] || r) + '</option>'; }).join(''));
+  populateCompanionPackages();
+}
+
+// Adult Pass → Erwachsenen-Packages, Supporter → eigene Supporter-Packages, falls vorhanden
+function companionPackages() {
+  var has = function(p, w) { return (p.category || '').toLowerCase().indexOf(w) !== -1; };
+  var adult = packagesData.filter(function(p) { return has(p, 'adult') && p.code !== 'T'; });
+  if (v('c_pass') !== 'Supporter') return adult;
+  var sup = packagesData.filter(function(p) { return has(p, 'supporter') && p.code !== 'T'; });
+  return sup.length ? sup : adult;
+}
+function populateCompanionPackages() {
+  var sel = document.getElementById('c_package'), cur = sel.value, list = companionPackages();
+  sel.innerHTML = list.length
+    ? '<option value="">' + t('ph_select_package') + '</option>' + list.map(function(p) {
+        return '<option value="' + p.code + '" data-price="' + (p.price || 0) + '">' + (p.category ? p.category + ' – ' : '') + p.code + ' (€ ' + parseFloat(p.price || 0).toFixed(2) + ')</option>';
+      }).join('')
+    : '<option value="">' + t('hint_no_adult_packages') + '</option>';
+  if (cur && list.some(function(p) { return p.code === cur; })) sel.value = cur;
+  updateCompanionRoomFields();
+}
+function companionPkg() { var c = v('c_package'); return packagesData.find(function(p) { return p.code === c; }) || null; }
+function companionNights() { var p = companionPkg(), n = p ? parseInt(p.nights, 10) : 0; return n >= 1 ? n : 0; }
+function companionCanShare() {
+  var rt = v('r_roomtype');
+  return document.getElementById('roomCard').style.display !== 'none' && (rt === 'Doppelzimmer' || rt === 'Dreibettzimmer');
+}
+function onCompanionPackageChange() {
+  var p = companionPkg(), rt = document.getElementById('c_roomtype');
+  updateCompanionRoomFields();
+  if (p && ROOM_TYPES.indexOf(p.room_type) !== -1) {
+    var o = Array.prototype.find.call(rt.options, function(x) { return x.value === p.room_type; });
+    if (o && !o.disabled) rt.value = p.room_type;
+  }
+  if (companionNights() && !v('c_checkin') && v('r_checkin')) document.getElementById('c_checkin').value = v('r_checkin');
+  calcCompanionCheckout();
+  renderPaymentSummary();
+}
+function calcCompanionCheckout() {
+  var n = companionNights(), ci = v('c_checkin');
+  if (!n || !ci) return;
+  var d = new Date(ci + 'T00:00:00'); d.setDate(d.getDate() + n);
+  document.getElementById('c_checkout').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function updateCompanionRoomFields() {
+  if (!companionReady) return;
+  var m = companionMode(), isNew = m === 'new' || m === 'pending', on = isNew && companionNights() > 0;
+  document.querySelectorAll('#companionCard .croom').forEach(function(el) { el.style.display = on ? '' : 'none'; });
+  var can = companionCanShare(), sh = document.getElementById('c_share');
+  document.getElementById('c_share_wrap').style.display = on && can ? '' : 'none';
+  if (!can) sh.checked = false;
+  document.querySelectorAll('#companionCard .cownroom').forEach(function(el) { el.style.display = on && !sh.checked ? '' : 'none'; });
+  if (on) {
+    var labels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en, rt = document.getElementById('c_roomtype'), ho = document.getElementById('c_hotel'), c1 = rt.value, c2 = ho.value;
+    rt.innerHTML = '<option value="">' + t('ph_select_roomtype') + '</option>' + ROOM_TYPES.map(function(x) {
+      var free = roomFree(x), off = free <= 0 && !isPastDeadline;
+      return '<option value="' + x + '"' + (off ? ' disabled' : '') + '>' + labels[x] + (free <= 0 ? ' – ' + t('ra_full') : ' (' + free + ' ' + t('ra_free_suffix') + ')') + '</option>';
+    }).join('');
+    ho.innerHTML = '<option value="">' + t('ph_select_hotel') + '</option>' + hotelsCache.map(function(h) { return '<option value="' + h.name + '">' + h.name + '</option>'; }).join('');
+    if (c1) rt.value = c1;
+    ho.value = c2 || v('r_hotel') || (hotelsCache.length === 1 ? hotelsCache[0].name : '');
+  }
+  var p = companionPkg();
+  document.getElementById('c_travel_note').style.display = isNew && p && p.transport === 'Ja' ? '' : 'none';
+}
+function onCompanionModeChange() {
+  var m = companionMode(), isNew = m === 'new' || m === 'pending';
+  document.querySelectorAll('#companionCard .cnew').forEach(function(el) { el.style.display = isNew ? '' : 'none'; });
+  document.getElementById('c_member_id_wrap').style.display = m === 'new' || m === 'existing' ? '' : 'none';
+  if (isNew && !v('c_country') && v('r_country')) document.getElementById('c_country').value = v('r_country');
+  updateCompanionRoomFields();
+  renderPaymentSummary();
+}
+function updateCompanionCard() {
+  var card = document.getElementById('companionCard');
+  if (card) card.style.display = companionNeeded() ? '' : 'none';
+}
+// Änderungslink: Ist schon eine Begleitperson verknüpft? Ist die eigene ESID noch offen?
+async function loadCompanionState(token) {
+  if (!companionReady) return;
+  document.getElementById('c_country').value = v('r_country');
+  var r = await db.rpc('pub_companion_info', { p_token: token, p_event: String(eventId) });
+  var me = (r.data || []).find(function(x) { return x.id === editingParticipantId; });
+  if (!me) return;
+  if (me.companion_id) {
+    companionStored = me;
+    document.getElementById('c_keep_name').textContent = me.companion_name || '';
+    document.getElementById('c_mode_keep_row').style.display = '';
+    setCompanionMode('keep');
+  }
+  if (me.esid_pending) {
+    document.getElementById('r_self_pending_wrap').style.display = '';
+    document.getElementById('r_self_pending').checked = true;
+  }
+  updateCompanionCard();
+}
+function selfEsidPending() {
+  return document.getElementById('r_self_pending_wrap').style.display !== 'none' && document.getElementById('r_self_pending').checked && !v('r_member_id');
+}
+function normMobile(x) { return x.replace(/^00/, '+').replace(/[\s()-]/g, ''); }
+
+// Prüft die Angaben zur Begleitperson. Liefert eine Liste mit Fehlertexten.
+async function validateCompanion() {
+  var m = companionMode(), errs = [], pre = t('c_err_prefix');
+  document.querySelectorAll('#companionCard .error').forEach(function(el) { el.classList.remove('error'); });
+  function bad(id, msg) { document.getElementById(id).classList.add('error'); errs.push(pre + msg); }
+  if (m === 'keep') return errs;
+  var esid = v('c_member_id').toUpperCase();
+  if (m === 'new' || m === 'existing') {
+    document.getElementById('c_member_id').value = esid;
+    if (!/^ES[0-9]{9}$/.test(esid)) bad('c_member_id', esid ? t('err_esid_format') : 'ESID');
+    else if (esid === v('r_member_id').toUpperCase()) bad('c_member_id', t('c_err_same_esid'));
+  }
+  if (m !== 'existing') {
+    var need = [['c_lastname', 'f_lastname'], ['c_firstname', 'f_firstname'], ['c_role', 'f_role'], ['c_pass', 'c_pass'], ['c_country', 'f_country'], ['c_dob', 'f_dob'],
+      ['c_gender', 'f_gender'], ['c_mobile', 'f_mobile'], ['c_email', 'f_email'], ['c_package', 'f_package']];
+    if (companionNights() && !isPastDeadline) {
+      if (!document.getElementById('c_share').checked) need.push(['c_roomtype', 'f_roomtype'], ['c_hotel', 'f_hotel']);
+      need.push(['c_checkin', 'f_checkin'], ['c_checkout', 'f_checkout']);
+    }
+    need.forEach(function(f) { if (!v(f[0])) bad(f[0], cPlain(f[1])); });
+    if (v('c_mobile') && !/^\+[1-9][0-9]{6,14}$/.test(normMobile(v('c_mobile')))) bad('c_mobile', t('err_mobile_format'));
+    if (v('c_email') && !document.getElementById('c_email').checkValidity()) bad('c_email', cPlain('f_email'));
+    if (v('c_dob')) {
+      var b = new Date(v('c_dob')), d = eventEndDate || new Date(), lim = new Date(b.getFullYear() + 18, b.getMonth(), b.getDate());
+      if (lim > d) bad('c_dob', t('c_err_age'));
+    }
+  }
+  if (errs.length || m === 'pending' || companionCreated) return errs;
+  var r = await db.rpc('pub_companion_lookup', { p_event: String(eventId), p_esid: esid });
+  if (r.error) { bad('c_member_id', r.error.message); return errs; }
+  if (m === 'existing' && r.data !== 'ok') bad('c_member_id', t(r.data === 'not_adult' ? 'c_err_not_adult' : 'c_err_not_found'));
+  if (m === 'new' && r.data !== 'not_found') bad('c_member_id', t('c_err_already'));
+  if (m === 'new' && !errs.length) {
+    try {
+      var pc = await db.from('persons_penalty_check').select('penalty').eq('member_id', esid).maybeSingle();
+      if (pc.data && pc.data.penalty) bad('c_member_id', t('c_err_blocked'));
+    } catch (e) { /* wie beim Spieler: Prüfung ist nur informativ */ }
+  }
+  return errs;
+}
+
+// Vollständige Anmeldung der Begleitperson (eigene Zeile, eigene Links)
+function buildCompanionRow(player, playerId) {
+  var pk = companionPkg(), nights = companionNights() > 0, share = nights && document.getElementById('c_share').checked;
+  var transport = !!(pk && pk.transport === 'Ja');
+  var playerRoom = v('r_roomtype') || null, rt = nights ? (share ? playerRoom : v('c_roomtype') || null) : null;
+  var labels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en, playerName = (player.firstname + ' ' + player.lastname).trim();
+  var memo = ['Accompanying person of ' + playerName];
+  if (isPastDeadline) memo.push('⏰ Registered after deadline');
+  if (isPastDeadline && rt) memo.push(t('note_requested_room') + ': ' + (labels[rt] || rt));
+  if (share) memo.push('👥 Sharing room with: ' + playerName);
+  var pass = v('c_pass'), known = ageClassesCache.find(function(a) { return a.trim().toLowerCase() === pass.toLowerCase(); });
+  var row = {
+    id: crypto.randomUUID(), event_id: eventId,
+    lastname: v('c_lastname'), firstname: v('c_firstname'), country: v('c_country'), dob: v('c_dob'), gender: v('c_gender'),
+    member_id: companionMode() === 'new' ? v('c_member_id') : null,
+    mobile: normMobile(v('c_mobile')), email: v('c_email'), role: v('c_role'), events: known || pass,
+    package: v('c_package'), package_price: pk ? parseFloat(pk.price) || null : null,
+    room_type: nights ? (isPastDeadline ? 'Warteliste' : (share && storedReg ? player.room_type : rt)) : null,
+    hotel: nights ? ((share ? v('r_hotel') : v('c_hotel')) || null) : null,
+    checkin: nights ? v('c_checkin') || null : null, checkout: nights ? v('c_checkout') || null : null,
+    meal_plus: pk && pk.meal_included === 'Ja' ? 'Ja' : 'Nein',
+    ams_bus: transport ? v('r_ams_bus') || 'Flugzeug' : null,
+    airport_plus: transport ? computeAirportTransfer(v('r_arrival_time'), v('r_departure_time')) : 'Nein',
+    arrival_date: transport ? v('r_arrival_date') || null : null, arrival_time: transport ? v('r_arrival_time') || null : null, flight_in: transport ? v('r_flight_in') || null : null,
+    departure_date: transport ? v('r_departure_date') || null : null, departure_time: transport ? v('r_departure_time') || null : null, flight_out: transport ? v('r_flight_out') || null : null,
+    visa: 'Nein', memo: memo.join(' | '), payment_status: 'Pending', updated_at: new Date().toISOString(),
+    edit_token: randomToken(), confirm_token: randomToken(), withdraw_token: randomToken(), confirm_status: 'unconfirmed', entry_source: 'self'
+  };
+  if (share && roomShareAvailable) row.room_share_with = playerId;
+  if (privacyNotice) row.privacy_accepted_at = new Date().toISOString();
+  return Object.assign(row, packageMealFields(packagesData, row.package));
+}
+async function linkCompanion(playerId, token, comp) {
+  var args = comp ? { p_player: playerId, p_token: token, p_companion: comp.id, p_companion_token: comp.edit_token, p_esid_pending: companionMode() === 'pending' }
+    : { p_player: playerId, p_token: token, p_esid: v('c_member_id') };
+  for (var i = 0; i < 2; i++) {
+    var r = await db.rpc('pub_set_companion', args);
+    if (!r.error) return !!(r.data && r.data.ok);
+  }
+  return false;
+}
+async function sendCompanionMail(row) {
+  if (!window.emailjs || !row.email) return false;
+  try {
+    await new Promise(function(res) { setTimeout(res, 1200); }); // EmailJS erlaubt höchstens 1 Mail pro Sekunde
+    var names = {}; names[row.id] = (row.firstname + ' ' + row.lastname).trim();
+    var pp = await passMailParams(row.edit_token, names), rl = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
+    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+      has_pass: pp.has_pass, passes: pp.passes, pass_device_limit: pp.pass_device_limit, withdrawal_policy: withdrawalPolicyText,
+      to_email: row.email, to_name: names[row.id], event_name: registeredEventName || 'the tournament', esid: row.member_id || 'requested',
+      registration_summary: buildRegistrationSummaryText(row, rl[row.room_type] || row.room_type, !!row.ams_bus),
+      package: row.package || '-', room_type: rl[row.room_type] || row.room_type || '-', hotel: row.hotel || '-', check_in: row.checkin || '-', check_out: row.checkout || '-',
+      category: row.events || '-', arrival_date: row.arrival_date || '-', departure_date: row.departure_date || '-',
+      edit_link: window.location.origin + window.location.pathname + '?event=' + eventId + '&edit=' + row.edit_token,
+      confirm_link: CONFIRM_PAGE + '?confirm=' + row.confirm_token, withdraw_link: CONFIRM_PAGE + '?withdraw=' + row.withdraw_token
+    });
+    return true;
+  } catch (e) { console.warn('Mail Begleitperson', e); return false; }
+}
+
+// Änderungen an einer bestehenden Anmeldung dürfen nur ändern, was die Person wirklich geändert hat:
+// Zahlungsstatus nie, Zimmer/Preis/Reise nur bei neuer Auswahl.
+function rowForUpdate(row) {
+  var o = Object.assign({}, row), s = storedReg || {};
+  delete o.payment_status; delete o.id;
+  if (companionReady) { delete o.coach_name; delete o.coach_esid; }
+  if (o.package === s.package) {
+    ['package_price', 'meal_plus'].concat(Object.keys(o).filter(function(k) { return /^meal_/.test(k); })).forEach(function(k) { delete o[k]; });
+    if (document.getElementById('roomCard').style.display === 'none') ['room_type', 'hotel', 'checkin', 'checkout'].forEach(function(k) { delete o[k]; });
+    if (document.getElementById('travelCard').style.display === 'none') ['ams_bus', 'airport_plus', 'arrival_date', 'arrival_time', 'flight_in', 'departure_date', 'departure_time', 'flight_out'].forEach(function(k) { delete o[k]; });
+  }
+  if (!o.events && s.events) delete o.events; // z.B. U11, wird im Formular nicht angeboten
+  if (o.confirmation_letter_type && o.confirmation_letter_type === s.confirmation_letter_type) delete o.confirmation_letter_price;
+  return o;
+}
+function roomUnchanged() { return !!(editingParticipantId && storedRoomChoice && v('r_roomtype') === storedRoomChoice); }
+
 function prefillFormForEdit(p) {
   function setVal(id, val) { var el = document.getElementById(id); if (el && val !== null && val !== undefined) el.value = val; }
   function setChecked(id, val) { var el = document.getElementById(id); if (el) el.checked = !!val; }
@@ -1235,9 +1585,13 @@ function prefillFormForEdit(p) {
         rtSelR.appendChild(optR);
       }
       rtSelR.value = effectiveRoomTypeR;
+      storedRoomChoice = effectiveRoomTypeR;
       if (typeof onRoomTypeChange === 'function') onRoomTypeChange();
     }
   }
+  // Gebuchtes Hotel wählbar halten, auch wenn es nicht mehr in der Liste steht
+  var hoR = document.getElementById('r_hotel');
+  if (p.hotel && hoR && !Array.prototype.some.call(hoR.options, function(o) { return o.value === p.hotel; })) { var oH = document.createElement('option'); oH.value = p.hotel; oH.textContent = p.hotel; hoR.appendChild(oH); }
   setVal('r_hotel', p.hotel); setVal('r_checkin', p.checkin); setVal('r_checkout', p.checkout);
   setVal('r_ams_bus', p.ams_bus); setVal('r_airport_plus', p.airport_plus);
   setVal('r_arrival_date', p.arrival_date); setVal('r_arrival_time', p.arrival_time); setVal('r_flight_in', p.flight_in);
@@ -1440,6 +1794,7 @@ function onRoleChange() {
 
   populatePackageSelect();
   populateRoomTypeSelect();
+  updateCompanionCard();
 }
 
 function populateEventsSelect() {
@@ -1457,8 +1812,12 @@ function populatePackageSelect() {
   var filterWord = null, emptyMsg = t('hint_no_packages');
   if (role === 'Player') { filterWord = 'player'; emptyMsg = t('hint_no_player_packages'); }
   else if (ADULT_ROLES.indexOf(role) !== -1) { filterWord = 'adult'; emptyMsg = t('hint_no_adult_packages'); }
-  var list = filterWord ? packagesData.filter(function(p) { return (p.category || '').toLowerCase().indexOf(filterWord) !== -1; }) : packagesData;
+  var list = filterWord ? packagesData.filter(function(p) { var c = (p.category || '').toLowerCase(); return c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1); }) : packagesData;
 
+  // Änderungslink: das gebuchte Package bleibt wählbar, auch wenn es sonst nicht (mehr) angeboten wird
+  if (storedReg && storedReg.package && role === storedReg.role && !list.some(function(p) { return p.code === storedReg.package; })) {
+    list = list.concat([packagesData.find(function(p) { return p.code === storedReg.package; }) || { code: storedReg.package, price: storedReg.package_price, category: '' }]);
+  }
   if (!list.length) { sel.innerHTML = '<option value="">' + emptyMsg + '</option>'; selectedPackage = null; updateRoomFieldsVisibility(); updateTravelCardVisibility(); return; }
 
   sel.innerHTML = '<option value="">' + t('ph_select_package') + '</option>' + list.map(function(p) {
@@ -1546,7 +1905,9 @@ function renderPaymentSummary() {
   }
 
   if (!lines.length) { body.innerHTML = '<span style="color:var(--text3)">' + t('summary_empty') + '</span>'; return; }
-  body.innerHTML = lines.join('') + '<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--border);margin-top:8px;padding-top:8px"><span>' + t('summary_total') + '</span><span>€ ' + total.toFixed(2) + '</span></div>';
+  var cPk = companionNeeded() && /^(new|pending)$/.test(companionMode()) ? companionPkg() : null;
+  var cLine = cPk ? '<div style="display:flex;justify-content:space-between;margin-top:12px"><span>' + t('c_own_payment') + ': ' + cPk.code + '</span><span>€ ' + (parseFloat(cPk.price) || 0).toFixed(2) + '</span></div>' : '';
+  body.innerHTML = lines.join('') + '<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--border);margin-top:8px;padding-top:8px"><span>' + t('summary_total') + '</span><span>€ ' + total.toFixed(2) + '</span></div>' + cLine;
 }
 
 // Travel & Transport is only relevant if the chosen package includes a transfer
@@ -1608,6 +1969,7 @@ function updateRoomPartnerFields() {
   if (show1) { populatePartnerSelects(1); onPartnerTypeChange(1); } else { resetPartnerFields(1); }
   if (show2) { populatePartnerSelects(2); onPartnerTypeChange(2); } else { resetPartnerFields(2); }
   hint.textContent = show1 ? t('room_partner_hint') : '';
+  updateCompanionRoomFields();
 }
 
 function resetPartnerFields(slot) {
@@ -1789,7 +2151,7 @@ function calcAgeCategory() {
   // coach) — hidden entirely for adults (19+), and cleared when hidden
   var coachGroup = document.getElementById('r_coach_group');
   if (coachGroup) {
-    coachGroup.style.display = info.isAdult ? 'none' : '';
+    coachGroup.style.display = (info.isAdult || companionReady) ? 'none' : '';
     if (info.isAdult) {
       document.getElementById('r_coach_name').value = '';
       document.getElementById('r_coach_esid').value = '';
@@ -1822,7 +2184,7 @@ function v2(id) { return v(id); }
 // Baut eine vollständige, lesbare Zusammenfassung aller ausgefüllten Felder als Klartext
 // (mit Zeilenumbrüchen) für die Bestätigungsmail. Leere/nicht zutreffende Felder werden
 // übersprungen, damit die Mail nicht überladen wirkt.
-function buildRegistrationSummaryText(row, roomTypeLabel) {
+function buildRegistrationSummaryText(row, roomTypeLabel, travelOverride) {
   var lines = [];
   function add(label, value) { if (value !== null && value !== undefined && value !== '') lines.push(label + ': ' + value); }
   function section(title) { lines.push(''); lines.push('— ' + title + ' —'); }
@@ -1858,7 +2220,7 @@ function buildRegistrationSummaryText(row, roomTypeLabel) {
   // Package tatsächlich einen Transfer beinhaltet — sonst stehen hier sonst automatisch
   // erzeugte Default-Werte (z.B. "Nein"), die die Person gar nicht ausgefüllt/gesehen hat.
   var travelCardEl = document.getElementById('travelCard');
-  var travelRelevant = travelCardEl && travelCardEl.style.display !== 'none';
+  var travelRelevant = travelOverride !== undefined ? travelOverride : (travelCardEl && travelCardEl.style.display !== 'none');
   if (travelRelevant) {
     section('Travel');
     add('Airport Bus', row.ams_bus);
@@ -1905,6 +2267,7 @@ async function submitRegistration() {
 
   var required = [];
   REG_FIELD_DEFS.forEach(function(fd) {
+    if (fd.key === 'member_id' && selfEsidPending()) return;
     if (regFieldRequired(fd.key, fd.def) && document.getElementById('r_' + fd.key)) {
       required.push(['r_' + fd.key, t(fd.i18n)]);
     }
@@ -1981,8 +2344,11 @@ async function submitRegistration() {
     else { officialCodeEl.classList.remove('error'); }
   }
 
+  if (companionNeeded()) errors = errors.concat(await validateCompanion());
+
   var errBox = document.getElementById('errorBox');
   if (errors.length) {
+    errBox.style.background = errBox.style.color = errBox.style.borderColor = '';
     errBox.style.display = 'block';
     errBox.innerHTML = '⚠️ ' + t('err_fix_following') + ' <strong>' + errors.join(', ') + '</strong>';
     errBox.scrollIntoView({behavior:'smooth'});
@@ -2022,8 +2388,10 @@ async function submitRegistration() {
     if (roomType === 'Dreibettzimmer') { var p2 = describePartner(2); if (p2) partnerNames.push(p2); }
   }
   var memoParts = [];
-  if (isPastDeadline) memoParts.push('⏰ Registered after deadline');
-  if (isPastDeadline && roomType) {
+  // Unverändertes Zimmer einer bestehenden Anmeldung: keine neuen Wartelisten-Hinweise
+  var keepRoom = roomUnchanged();
+  if (isPastDeadline && !editingParticipantId) memoParts.push('⏰ Registered after deadline');
+  if (isPastDeadline && roomType && !keepRoom) {
     var roomTypeLabelsMemo = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
     memoParts.push(t('note_requested_room') + ': ' + (roomTypeLabelsMemo[roomType] || roomType));
   }
@@ -2039,7 +2407,7 @@ async function submitRegistration() {
     event_id: eventId,
     lastname: v('r_lastname'), firstname: v('r_firstname'),
     country: v('r_country'), dob: v('r_dob') || null,
-    gender: v('r_gender'), member_id: v('r_member_id'),
+    gender: v('r_gender'), member_id: v('r_member_id') || (selfEsidPending() ? null : ''),
     passport_id: (needsLetter ? v('r_visa_passport_number') : null) || v('r_passport_id') || null,
     mobile: mobileNormalized, email: v('r_email'),
     role: v('r_role'), events: v('r_events') || null,
@@ -2048,7 +2416,7 @@ async function submitRegistration() {
     shirt: v('r_shirt') || null,
     package: selectedPackage,
     package_price: (function(){ var o = document.getElementById('r_package').selectedOptions[0]; return o ? parseFloat(o.getAttribute('data-price')) || null : null; })(),
-    room_type: isPastDeadline ? 'Warteliste' : roomType,
+    room_type: keepRoom ? storedReg.room_type : (isPastDeadline ? 'Warteliste' : roomType),
     hotel: v('r_hotel') || null,
     checkin: v('r_checkin') || null,
     checkout: v('r_checkout') || null,
@@ -2097,9 +2465,14 @@ async function submitRegistration() {
   }
 
   // Re-check room capacity right before insert (best-effort, not a hard lock)
-  if (roomType) {
+  // Ein unverändert gebuchtes Zimmer braucht kein weiteres freies Zimmer, die Begleitperson evtl. ein eigenes
+  var withCompanion = companionNeeded() && /^(new|pending)$/.test(companionMode());
+  var roomNeed = {};
+  if (roomType && !keepRoom) roomNeed[roomType] = 1;
+  if (withCompanion && !isPastDeadline && companionNights() && !document.getElementById('c_share').checked) roomNeed[v('c_roomtype')] = (roomNeed[v('c_roomtype')] || 0) + 1;
+  if (Object.keys(roomNeed).length) {
     await loadRoomAvailability();
-    if (roomFree(roomType) < 1) {
+    if (Object.keys(roomNeed).some(function(k) { return roomFree(k) < roomNeed[k]; })) {
       btn.disabled = false; btn.textContent = t('submit_btn');
       errBox.style.display = 'block';
       errBox.innerHTML = '⛔ ' + t('err_room_full');
@@ -2124,13 +2497,30 @@ async function submitRegistration() {
   }
 
   // Sicherheit: Speichern über abgesicherte Funktionen (Änderung nur mit Bearbeitungs-Token)
-  var r;
+  var r, compRow = null, compLinked = null;
+  if (companionNeeded() && !editingParticipantId) row.id = crypto.randomUUID();
+  if (withCompanion) compRow = companionCreated || buildCompanionRow(row, editingParticipantId || row.id);
   if (editingParticipantId) {
-    var _upd = await db.rpc('pub_update_participant', { p_id: editingParticipantId, p_token: editToken, p_row: row });
+    var _upd = await db.rpc('pub_update_participant', { p_id: editingParticipantId, p_token: editToken, p_row: rowForUpdate(row) });
     r = _upd.error ? { error: _upd.error } : (_upd.data ? { data: _upd.data } : { error: { message: 'Bearbeitungs-Link ungültig' } });
   } else {
-    var _ins = await db.rpc('pub_insert_participants', { p_rows: [row] });
-    r = _ins.error ? { error: _ins.error } : { data: (_ins.data || [])[0] };
+    // Spieler und Begleitperson in einem Aufruf: entweder beide oder keiner
+    var _ins = await db.rpc('pub_insert_participants', { p_rows: compRow ? [row, compRow] : [row] });
+    r = _ins.error ? { error: _ins.error } : { data: (_ins.data || []).find(function(x) { return row.id && x.id === row.id; }) || (_ins.data || [])[0] };
+  }
+  if (!r.error && companionNeeded() && companionMode() !== 'keep') {
+    var _cErr = null;
+    if (compRow && editingParticipantId && !companionCreated) { var _ci = await db.rpc('pub_insert_participants', { p_rows: [compRow] }); _cErr = _ci.error; if (!_cErr) companionCreated = compRow; }
+    compLinked = !_cErr && await linkCompanion(r.data.id || editingParticipantId, editToken || row.edit_token, compRow);
+    if (!compLinked && editingParticipantId) {
+      btn.disabled = false; btn.textContent = LANG === 'de' ? 'Änderungen speichern' : 'Save changes';
+      errBox.style.display = 'block';
+      errBox.textContent = '❌ ' + t('c_err_link') + (_cErr ? ' (' + _cErr.message + ')' : '');
+      errBox.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (compRow) { row.coach_name = compRow.lastname + ', ' + compRow.firstname; row.coach_esid = compRow.member_id || 'requested'; }
+    else row.coach_esid = v('c_member_id');
   }
   var tokenForWrites = editToken || row.edit_token;
   if (r.error) {
@@ -2193,6 +2583,13 @@ async function submitRegistration() {
         withdraw_link: (r.data && r.data.withdraw_token) ? (CONFIRM_PAGE + '?withdraw=' + r.data.withdraw_token) : ''
       });
     } catch (e) { /* Bestätigungsmail ist optional, kein Blocker */ }
+  }
+
+  if (compRow) await sendCompanionMail(compRow);
+  if (compLinked !== null) {
+    var cn = document.getElementById('successCompanionNote');
+    cn.style.cssText += compLinked ? ';display:block;background:#eaf6ec;color:#1e7a34;border:1px solid #b6e0be' : ';display:block;background:#fdecea;color:#7a1a1a;border:1px solid #f5b3ac';
+    cn.textContent = !compLinked ? t('c_err_link_new') : compRow ? t('c_success') + compRow.firstname + ' ' + compRow.lastname + ' (' + compRow.email + '). ' + t('c_mail_note') : t('c_success_linked');
   }
 
   document.getElementById('formContainer').style.display = 'none';

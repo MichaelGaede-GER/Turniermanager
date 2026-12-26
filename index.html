@@ -556,6 +556,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <button class="btn" onclick="exportParticipantsExcel()">⬇ Excel Export</button>
             <button class="btn" onclick="printParticipants()">🖨 Liste drucken</button>
             <button class="btn" onclick="openGroupPass()" title="Gruppenanmeldungen öffnen und jedem Mitglied einzeln den Spielerpass schicken">👥 Gruppen</button>
+            <button class="btn" onclick="openCompanions()" title="Spieler ohne Begleitperson finden und anschreiben">🧑‍🤝‍🧑 Begleitpersonen</button>
             <button class="btn" onclick="openMergeHistory()" title="Zusammengeführte Duplikate ansehen und rückgängig machen">🔀 Zusammenführungen</button>
             <button class="btn" onclick="bulkSetKostenlosUT()" title="Setzt bei allen Teilnehmern mit Package U oder T den Zahlungsstatus auf Kostenlos">🆓 U/T → Kostenlos</button>
           </div>
@@ -588,7 +589,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <option value="withdraw_pending">⚠️ Rückzug angefordert</option>
             <option value="withdrawn">🚫 Zurückgezogen</option>
           </select>
-          <select id="filterRole" onchange="loadParticipants()"><option value="">Alle Rollen</option><option>Player</option><option>Coach</option><option>Parent</option><option>ESF Official</option><option>Referee</option><option>Director</option><option>DSQV</option><option>Turnierstab</option></select>
+          <select id="filterCompanion" onchange="loadParticipants()" style="font-size:12px" title="Begleitperson der Spieler">
+            <option value="">Alle (Begleitperson)</option>
+            <option value="missing">Ohne Begleitperson</option>
+            <option value="esid">ESID der Begleitperson offen</option>
+            <option value="ok">Begleitperson vollständig</option>
+          </select>
+          <select id="filterRole" onchange="loadParticipants()"><option value="">Alle Rollen</option><option>Player</option><option>Coach</option><option>Parent</option><option>Supporter</option><option>ESF Official</option><option>Referee</option><option>Director</option><option>DSQV</option><option>Turnierstab</option></select>
           <select id="filterImport" onchange="loadParticipants()" style="font-size:12px" title="Nur Teilnehmer aus einem bestimmten Import anzeigen">
             <option value="">Alle Importe</option>
           </select>
@@ -2761,6 +2768,20 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           </div>
         </div>
 
+        <div class="card" style="margin-top:16px">
+          <div class="card-header"><h3>Erinnerung: Begleitperson fehlt</h3>
+            <button class="btn" style="font-size:11px;padding:4px 10px" onclick="sendCompanionTestMail()">Testmail an mich</button>
+            <button class="btn primary" style="font-size:11px;padding:4px 10px" onclick="saveCompanionMail()">💾 Speichern</button>
+          </div>
+          <div class="card-body">
+            <p style="font-size:13px;color:var(--text2);margin-bottom:10px">Diesen Text bekommen Spieler, die noch keine Begleitperson eingetragen haben. Verschickt wird er in der Teilnehmerliste unter <strong>🧑‍🤝‍🧑 Begleitpersonen</strong>. Er gilt nur für das gerade ausgewählte Turnier.</p>
+            <p style="font-size:12px;color:var(--text3);margin-bottom:12px">Platzhalter: <code>{firstname}</code> <code>{name}</code> Empfänger (bei Gruppen der Gruppenleiter), <code>{players}</code> betroffene Spieler, <code>{event}</code> Turnier, <code>{link}</code> Link zum Änderungsformular (Pflicht)</p>
+            <div class="form-group" style="margin-bottom:12px"><label for="companionMailSubject">Betreff</label><input type="text" id="companionMailSubject" /></div>
+            <div class="form-group" style="margin-bottom:12px"><label for="companionMailBody">Text</label><textarea id="companionMailBody" rows="13" style="width:100%;font-size:13px;font-family:inherit"></textarea></div>
+            <div class="form-group" style="max-width:360px"><label for="companionMailTpl">EmailJS-Vorlage (Template-ID, max. 24 Zeichen)</label><input type="text" id="companionMailTpl" maxlength="24" placeholder="wie bei den Verbands-Zusatzmails" /></div>
+          </div>
+        </div>
+
         <div style="margin:22px 0 10px;font-size:13px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;display:flex;align-items:center;gap:10px">
           <span>🏨 Hotel</span><div style="flex:1;height:1px;background:var(--border)"></div>
         </div>
@@ -4189,6 +4210,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
   <div class="modal" style="width:980px;font-size:13px" role="dialog" aria-modal="true" aria-label="Gruppe: Spielerpässe verschicken">
     <button class="modal-close" onclick="closeGroupPass()" aria-label="Schließen">×</button>
     <div id="groupPassBody"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="companionModal">
+  <div class="modal" style="width:980px;font-size:13px" role="dialog" aria-modal="true" aria-label="Begleitpersonen">
+    <button class="modal-close" onclick="closeCompanions()" aria-label="Schließen">×</button>
+    <div id="companionBody"></div>
   </div>
 </div>
 
@@ -7549,6 +7577,14 @@ async function loadParticipants() {
   else if (confFilter === 'mail_open') rows = rows.filter(function(p) { return !!p.confirm_mail_sent_at && !p.confirmed_at && confirmStatusOf(p) !== 'withdrawn'; });
   else if (confFilter) rows = rows.filter(function(p) { return confirmStatusOf(p) === confFilter; });
 
+  // Begleitperson: Stand je Spieler (Begleitpersonen separat laden, sie fehlen evtl. in der gefilterten Liste)
+  try { await loadCompanionMap(); } catch (e) { console.warn('Begleitpersonen', e); }
+  var compFilter = document.getElementById('filterCompanion') && document.getElementById('filterCompanion').value;
+  if (compFilter) rows = rows.filter(function(p) {
+    var st = companionState(p).code;
+    return compFilter === 'missing' ? (st === 'none' || st === 'name') : st === compFilter;
+  });
+
   // Enrich participants with photos from persons DB (by member_id)
   var memberIds = rows.filter(function(p){ return p.member_id && !p.photo_url; }).map(function(p){ return p.member_id; });
   if (memberIds.length > 0) {
@@ -7662,7 +7698,7 @@ async function loadParticipants() {
       + '<td>' + (p.events||'-') + ageBadge + '</td>'
       + '<td>' + (p.role||'-') + '</td>'
       + '<td>' + pb + '</td>'
-      + '<td>' + (p.coach_name||'-') + '</td>'
+      + '<td>' + companionCellHtml(p) + '</td>'
       + '<td>' + sb + '</td>'
       + '<td>' + fmt(p.total) + '</td>'
       + entryCellHtml(p)
@@ -12620,7 +12656,7 @@ var DM_TRANSFER_KEYS = ['airport_plus','airport_minus'];
 // Technische Felder: nie zur Auswahl, Sonderbehandlung in dmBuild / dmFinalPatch.
 var DM_SYSTEM = ['id','event_id','member_id','created_at','updated_at','entry_date','entry_source','import_batch',
   'edit_token','confirm_token','withdraw_token','confirm_status','confirmed_at','confirm_mail_sent_at','privacy_accepted_at',
-  'payment_status','amount_received','payment_date','total','entry_fee','penalty','memo','room_share_with',
+  'payment_status','amount_received','payment_date','total','entry_fee','penalty','memo','room_share_with','companion_id','esid_pending','companion_mail_sent_at',
   'withdraw','withdraw_date','withdraw_refund','withdraw_refund_due','tournament_withdraw','tournament_withdraw_reason','tournament_withdraw_reason_code','tournament_withdraw_at',
   'tp_check','country_check','age_check','room_check','batch','digital_pass_sent_at','pass_note_updated_at','checkin_confirmed','checkin_time','meal_checkins'];
 
@@ -12784,6 +12820,7 @@ function dmBuild(K, R, payK, payR) {
     if (K.room_share_with === R.id) auto.room_share_with = (R.room_share_with && R.room_share_with !== K.id) ? R.room_share_with : null;
     else if (!K.room_share_with && R.room_share_with && R.room_share_with !== K.id) auto.room_share_with = R.room_share_with;
   }
+  if ('companion_id' in K && !K.companion_id && R.companion_id && R.companion_id !== K.id) auto.companion_id = R.companion_id;
   // Notizen gehen nie verloren: beide zusammenführen, ohne den automatischen ESID-Hinweis
   var memoR = String(R.memo || '').replace(/ℹ️? ?ESID (already registered|bereits registriert)[^|\n]*(\|\s*)?/g, '').trim();
   var memoK = String(K.memo || '').trim();
@@ -12941,7 +12978,7 @@ async function dmReload() {
 
 // ---------- Ausführen ----------
 var DM_CHILDREN = [['payments','participant_id'], ['referee_penalties','participant_id'], ['mahnung_log','participant_id'], ['mahnlog','participant_id'],
-  ['tournament_withdrawals','participant_id'], ['physio_requests','physio_participant_id'], ['participants','room_share_with']];
+  ['tournament_withdrawals','participant_id'], ['physio_requests','physio_participant_id'], ['participants','room_share_with'], ['participants','companion_id']];
 
 async function dmMust(promise, what) {
   var r = await promise;
@@ -12959,7 +12996,7 @@ async function dmMoveChildren(from, to, moved, eventId) {
     var t = DM_CHILDREN[i][0], c = DM_CHILDREN[i][1];
     var s = await db.from(t).select('id').eq(c, from);
     if (s.error) {
-      if (dmTableMissing(s.error) || (t === 'participants' && /room_share_with/.test(s.error.message))) continue;
+      if (dmTableMissing(s.error) || (t === 'participants' && /room_share_with|companion_id/.test(s.error.message))) continue;
       throw new Error(t + ': ' + s.error.message);
     }
     var ids = (s.data || []).map(function(x) { return x.id; }).filter(function(x) { return !(t === 'participants' && x === to); });
@@ -13231,6 +13268,7 @@ async function saveFormFieldConfig() {
 async function loadSettings() {
   try { await loadFormFieldConfig(); } catch(e) { console.error('loadFormFieldConfig error:', e); }
   try { await loadFederationRulesSettings(); } catch(e) { console.error('loadFederationRulesSettings error:', e); }
+  try { await loadCompanionMailSettings(); } catch(e) { console.error('loadCompanionMailSettings error:', e); }
   try { await loadCertificateSettings(); } catch(e) { console.error('loadCertificateSettings error:', e); }
   try { await loadLetterTypesSettings(); } catch(e) { console.error('loadLetterTypesSettings error:', e); }
   try { await loadClEmailTemplateSettings(); } catch(e) { console.error('loadClEmailTemplateSettings error:', e); }
@@ -16588,6 +16626,246 @@ async function gpSend() {
   st.result = { ok: ok, fail: fail, rest: todo.filter(function(r) { return r.on && r.state !== 'fail'; }).length, msg: msg };
   if (_gp === st) renderGroupPass();
   if (!document.getElementById('groupPassModal').classList.contains('open')) toast(gpCount(ok) + ' gesendet' + (fail ? ', ' + fail + ' fehlgeschlagen' : ''));
+  if (currentPage === 'participants') loadParticipants().catch(function(e) { console.warn(e); });
+}
+
+// ---------- Begleitpersonen: wer fehlt noch, Erinnerung verschicken ----------
+var _companionMap = {}, _companionReady = true;
+var COMPANION_MAIL_DEFAULT = {
+  subject: '{event}: accompanying person missing',
+  body: 'Dear {firstname},\n\nthe registration for {event} does not yet include an accompanying person for:\n\n{players}\n\n'
+    + 'Every player needs an accompanying person at the tournament. This can be a parent, a coach or a supporter. Please open the registration with your personal link and add this person:\n\n{link}\n\n'
+    + 'If this person has no ESID yet, please apply for one at the European Squash Federation (https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52) and select "ESID has been requested" in the form.\n\n'
+    + 'Kind regards\nTournament Organisation'
+};
+var _cp = null; // { list, filter, sel, step, sending, stop, result }
+
+async function loadAllEventRows(cols) {
+  var all = [];
+  for (var from = 0; ; from += 1000) {
+    var q = db.from('participants').select(cols).order('id').range(from, from + 999);
+    if (currentEventId) q = q.eq('event_id', currentEventId);
+    var r = await q;
+    if (r.error) throw r.error;
+    all = all.concat(r.data || []);
+    if ((r.data || []).length < 1000) return all;
+  }
+}
+async function loadCompanionMap() {
+  try {
+    var all = await loadAllEventRows('id,lastname,firstname,member_id,esid_pending,withdraw,confirm_status');
+    _companionMap = {}; all.forEach(function(p) { _companionMap[p.id] = p; });
+    _companionReady = true;
+  } catch (e) { _companionReady = false; _companionMap = {}; throw e; }
+}
+// Stand der Begleitperson: ok, esid (ESID offen), name (nur Text ohne Anmeldung), none, '' (kein Spieler / abgesagt)
+function companionState(p) {
+  if (p.role !== 'Player' || rpIsOut(p)) return { code: '' };
+  var c = p.companion_id && _companionMap[p.companion_id];
+  if (c && !rpIsOut(c)) return { code: c.esid_pending && !c.member_id ? 'esid' : 'ok', comp: c };
+  return { code: (p.coach_name || '').trim() ? 'name' : 'none' };
+}
+function companionCellHtml(p) {
+  if (!_companionReady) return esc(p.coach_name || '-');
+  var st = companionState(p), small = function(col, txt) { return '<div style="font-size:10px;color:' + col + '">' + txt + '</div>'; };
+  if (!st.code) return esc(p.coach_name || '-');
+  if (st.comp) return esc(rpName(st.comp)) + (st.code === 'esid' ? small('var(--amber)', 'ESID offen') : '');
+  return esc(p.coach_name || '-') + small('var(--red)', st.code === 'name' ? 'nicht angemeldet' : 'Begleitperson fehlt');
+}
+
+// Gruppen teilen sich einen Änderungslink: dann geht eine Mail an den Gruppenleiter statt an jeden Spieler.
+function cpTarget(p, tokenCount) {
+  var shared = !!p.edit_token && (tokenCount[p.edit_token] > 1 || /^GRP-/i.test(p.group_tp || ''));
+  var mail = shared ? gpMail(p.group_leader_email) || gpMail(p.email) : gpMail(p.email);
+  var first = (shared && p.group_leader_firstname) || p.firstname || '', last = (shared && p.group_leader_firstname) ? p.group_leader_lastname || '' : p.lastname || '';
+  return { key: shared ? 'g|' + p.edit_token : 'p|' + p.id, group: shared, mail: mail, first: first.trim(), name: (first + ' ' + last).trim() };
+}
+async function cpLoad() {
+  var all = await loadAllEventRows('*'), tokens = {};
+  _companionMap = {}; all.forEach(function(p) { _companionMap[p.id] = p; if (p.edit_token) tokens[p.edit_token] = (tokens[p.edit_token] || 0) + 1; });
+  if (all.length && !('companion_id' in all[0])) { var er = new Error('sql'); er.sql = true; throw er; }
+  return all.filter(function(p) { return companionState(p).code; }).map(function(p) {
+    var st = companionState(p), t = cpTarget(p, tokens);
+    var why = p.endorsement_status === 'rejected' ? 'Vom Verband abgelehnt, Link gesperrt' : !t.mail ? 'Keine gültige E-Mail-Adresse' : '';
+    return { p: p, st: st, t: t, why: why, missing: st.code === 'none' || st.code === 'name', state: '' };
+  }).sort(function(a, b) { return rpName(a.p).localeCompare(rpName(b.p), 'de'); });
+}
+async function openCompanions() {
+  var m = document.getElementById('companionModal');
+  if (_cp && _cp.sending) { m.classList.add('open'); return; }
+  try {
+    _cp = { list: await cpLoad(), filter: 'missing', sel: {}, step: 'list' };
+    renderCompanions(); m.classList.add('open');
+  } catch (e) {
+    if (e.sql || /companion_id|esid_pending/.test(e.message || '')) alert('Bitte zuerst sql-begleitperson.sql in Supabase ausführen.');
+    else toast('Fehler: ' + (e.message || e));
+  }
+}
+function closeCompanions() {
+  if (_cp && _cp.sending && !confirm('Es werden noch Mails gesendet. Fenster schließen?\n\nDer Versand läuft weiter, solange der Turniermanager geöffnet bleibt.')) return;
+  closeModal('companionModal');
+}
+function cpVisible() { return _cp.list.filter(function(r) { return _cp.filter === 'all' || (_cp.filter === 'missing' ? r.missing : r.st.code === _cp.filter); }); }
+function cpSelected() { return _cp.list.filter(function(r) { return _cp.sel[r.p.id] && r.missing && !r.why; }); }
+function cpMails(rows) {
+  var by = {}, out = [];
+  rows.forEach(function(r) { if (!by[r.t.key]) { by[r.t.key] = { t: r.t, rows: [] }; out.push(by[r.t.key]); } by[r.t.key].rows.push(r); });
+  return out;
+}
+function cpFilter(f) { _cp.filter = f; renderCompanions(); }
+function cpToggle(id, on) { if (on) _cp.sel[id] = true; else delete _cp.sel[id]; renderCompanions(); }
+function cpToggleAll(on) { cpVisible().forEach(function(r) { if (r.missing && !r.why) { if (on) _cp.sel[r.p.id] = true; else delete _cp.sel[r.p.id]; } }); renderCompanions(); }
+function cpNever() { _cp.sel = {}; _cp.list.forEach(function(r) { if (r.missing && !r.why && !r.p.companion_mail_sent_at) _cp.sel[r.p.id] = true; }); _cp.filter = 'missing'; renderCompanions(); }
+function cpStep(s) { _cp.step = s; renderCompanions(); }
+function renderCompanions() {
+  var c = _cp, may = canWrite('participants'), rows = cpVisible(), sel = cpSelected(), mails = cpMails(sel);
+  var n = function(f) { return c.list.filter(function(r) { return f === 'all' || (f === 'missing' ? r.missing : r.st.code === f); }).length; };
+  var box = function(col, inner) { return '<div style="display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:14px 16px;margin-bottom:14px;background:var(--' + col + '-bg);border:1px solid var(--' + col + ');border-radius:8px">' + inner + '</div>'; };
+  var pl = function(x) { return x === 1 ? '1 Spieler' : x + ' Spieler'; }, top = '';
+  if (c.sending) top = box('blue', '<div><strong style="font-size:15px">Sende ' + c.sending.i + ' von ' + c.sending.n + ' …</strong><div>Bitte den Turniermanager geöffnet lassen.</div></div><button class="btn" onclick="_cp.stop=true;this.disabled=true">Anhalten</button>');
+  else if (may && c.step === 'ask') {
+    var grp = mails.filter(function(m) { return m.t.group; }).length;
+    top = box('amber', '<div style="flex:1 1 380px"><strong style="font-size:15px;color:var(--amber)">' + gpCount(mails.length) + ' für ' + pl(sel.length) + ' jetzt senden?</strong>'
+      + (grp ? '<div>' + (grp === 1 ? '1 Mail geht' : grp + ' Mails gehen') + ' an Gruppenleiter, jeweils mit den Namen der betroffenen Spieler.</div>' : '') + '</div>'
+      + '<span style="display:flex;gap:8px"><button class="btn" onclick="cpStep(\'list\')">Abbrechen</button><button class="btn primary" onclick="cpSend()">Jetzt senden</button></span>');
+  } else {
+    var res = c.result;
+    if (res) top += box(res.fail || res.msg ? 'amber' : 'green', '<div><strong style="font-size:15px">' + gpCount(res.ok) + ' gesendet' + (res.fail ? ', ' + res.fail + ' fehlgeschlagen' : '') + '</strong>' + (res.msg ? '<div>' + esc(res.msg) + '</div>' : '') + '</div>');
+    if (may) top += box('blue', '<div style="flex:1 1 380px"><strong style="font-size:15px">Fehlende Begleitpersonen anfordern</strong><div>Den Text änderst du unter Einstellungen → Erinnerung: Begleitperson fehlt.</div></div>'
+      + '<span style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" onclick="cpNever()">Alle noch nicht angeschriebenen auswählen</button>'
+      + '<button class="btn primary"' + (sel.length ? '' : ' disabled') + ' onclick="cpStep(\'ask\')">' + (sel.length ? pl(sel.length) + ' anschreiben' : 'Niemand ausgewählt') + '</button></span>');
+  }
+  var lock = !!c.sending || c.step === 'ask' || !may, able = rows.filter(function(r) { return r.missing && !r.why; });
+  var lab = { none: ['Fehlt', 'red'], name: ['Nur Name, nicht angemeldet', 'amber'], esid: ['ESID offen', 'amber'], ok: ['Vollständig', 'green'] };
+  document.getElementById('companionBody').innerHTML = '<h2 style="margin-bottom:2px;padding-right:30px">Begleitpersonen</h2><p style="color:var(--text2);margin-bottom:14px">' + pl(c.list.length) + (currentEventName ? ' · ' + esc(currentEventName) : '') + '</p>' + top
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' + [['missing', 'Ohne Begleitperson'], ['esid', 'ESID offen'], ['ok', 'Vollständig'], ['all', 'Alle Spieler']].map(function(f) {
+        return '<button class="btn' + (c.filter === f[0] ? ' primary' : '') + '" aria-pressed="' + (c.filter === f[0]) + '" onclick="cpFilter(\'' + f[0] + '\')">' + f[1] + ' (' + n(f[0]) + ')</button>'; }).join('') + '</div>'
+    + (rows.length ? '<div style="overflow-x:auto"><table style="min-width:820px"><thead><tr><th><input type="checkbox" aria-label="Alle in der Liste auswählen"' + (able.length && able.every(function(r) { return c.sel[r.p.id]; }) ? ' checked' : '') + (lock || !able.length ? ' disabled' : '') + ' onchange="cpToggleAll(this.checked)"></th><th>Spieler</th><th>Event</th><th>Begleitperson</th><th>Status</th><th>Mail geht an</th><th>Angeschrieben</th></tr></thead><tbody>'
+      + rows.map(function(r) {
+          var p = r.p, l = lab[r.st.code], sent = r.state === 'send' ? 'Wird gesendet …' : r.state === 'fail' ? 'Fehlgeschlagen: ' + r.err : p.companion_mail_sent_at ? fmtDateTimeDe(p.companion_mail_sent_at) : '–';
+          return '<tr><td>' + (r.missing ? '<input type="checkbox" style="width:18px;height:18px" aria-label="' + esc(rpName(p)) + ' auswählen" data-id="' + p.id + '"' + (c.sel[p.id] && !r.why ? ' checked' : '') + (r.why || lock ? ' disabled' : '') + ' onchange="cpToggle(this.dataset.id,this.checked)">' : '') + '</td>'
+            + '<td><strong>' + esc(rpName(p)) + '</strong></td><td>' + esc(p.events || '–') + '</td><td>' + esc(r.st.comp ? rpName(r.st.comp) : p.coach_name || '–')
+            + (r.st.comp && confirmStatusOf(r.st.comp) === 'unconfirmed' ? '<div style="font-size:11px;color:var(--text3)">Anmeldung noch nicht bestätigt</div>' : '') + '</td>'
+            + '<td style="color:var(--' + l[1] + ')">' + l[0] + '</td><td>' + (!r.missing ? '–' : r.why ? '<span style="color:var(--amber)">' + esc(r.why) + '</span>' : esc(r.t.mail) + (r.t.group ? '<div style="font-size:11px;color:var(--text3)">Gruppenleiter</div>' : '')) + '</td>'
+            + '<td' + (r.state === 'fail' ? ' style="color:var(--red)"' : '') + '>' + esc(sent) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p style="color:var(--text2)">Keine Spieler in dieser Ansicht.</p>');
+}
+
+async function _companionMailConfig() {
+  var key = 'companion_mail_' + (currentEventId || 'default'), r = await db.from('app_settings').select('key,value').in('key', [key, 'companion_mail_tpl']);
+  if (r.error) throw r.error;
+  await _loadFederationRules();
+  var cfg = { key: key, subject: COMPANION_MAIL_DEFAULT.subject, body: COMPANION_MAIL_DEFAULT.body, ownTpl: '' };
+  (r.data || []).forEach(function(x) {
+    if (x.key === 'companion_mail_tpl') cfg.ownTpl = String(x.value || '').trim();
+    else { try { var o = JSON.parse(x.value); cfg.subject = o.subject || cfg.subject; cfg.body = o.body || cfg.body; } catch (e) {} }
+  });
+  // Ohne eigene Vorlage: dieselbe wie bei den Verbands-Zusatzmails (Betreff und Text kommen von hier)
+  cfg.tpl = cfg.ownTpl || _federationTplId || FEDERATION_TPL_DEFAULT;
+  return cfg;
+}
+function companionFill(text, vars) { return String(text || '').replace(/\{(\w+)\}/g, function(m, k) { return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m; }); }
+async function _sendCompanionMail(cfg, to, vars) {
+  var me = (currentUser && currentUser.email) || '';
+  await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, cfg.tpl, {
+    to_email: to, to_name: vars.name, federation_name: '', participant_name: vars.players, participant_email: to, reply_to: me,
+    event_name: vars.event, subject: companionFill(cfg.subject, vars), message: companionFill(cfg.body, vars)
+  });
+}
+async function loadCompanionMailSettings() {
+  var c = await _companionMailConfig();
+  document.getElementById('companionMailSubject').value = c.subject;
+  document.getElementById('companionMailBody').value = c.body;
+  document.getElementById('companionMailTpl').value = c.ownTpl;
+}
+function _companionMailFromUi() {
+  var g = function(i) { return document.getElementById(i).value.trim(); }, o = { subject: g('companionMailSubject'), body: g('companionMailBody'), ownTpl: g('companionMailTpl') };
+  if (!o.subject || !o.body) { toast('⚠ Betreff und Text dürfen nicht leer sein.'); return null; }
+  if (o.body.indexOf('{link}') < 0) { toast('⚠ Im Text fehlt {link}. Ohne den Link kann niemand die Begleitperson eintragen.'); return null; }
+  return o;
+}
+async function saveCompanionMail() {
+  var o = _companionMailFromUi(); if (!o) return;
+  var r = await db.from('app_settings').upsert([
+    { key: 'companion_mail_' + (currentEventId || 'default'), value: JSON.stringify({ subject: o.subject, body: o.body }) },
+    { key: 'companion_mail_tpl', value: o.ownTpl }
+  ]);
+  toast(r.error ? 'Fehler: ' + r.error.message : '✅ Erinnerungstext gespeichert');
+}
+async function sendCompanionTestMail() {
+  var o = _companionMailFromUi(); if (!o) return;
+  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return; }
+  if (!currentUser || !currentUser.email) { toast('⚠ Keine E-Mail-Adresse zu deinem Login gefunden.'); return; }
+  try {
+    var c = await _companionMailConfig();
+    c.subject = o.subject; c.body = o.body; c.tpl = o.ownTpl || _federationTplId || FEDERATION_TPL_DEFAULT;
+    await _sendCompanionMail(c, currentUser.email, { firstname: 'Max', name: 'Max Mustermann', players: '- Max Mustermann', event: currentEventName || 'the tournament', link: _adminBaseUrl() + 'registration-form.html (Testlink)' });
+    toast('📧 Testmail an ' + currentUser.email + ' gesendet');
+  } catch (e) { alert('Testmail nicht möglich: ' + ((e && (e.text || e.message)) || e)); }
+}
+
+async function cpSend() {
+  var st = _cp;
+  if (!st || st.sending || !canWrite('participants')) return;
+  if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return; }
+  var mails = cpMails(cpSelected()); if (!mails.length) return;
+  st.sending = { i: 0, n: mails.length }; st.stop = false; st.result = null;
+  var warn = function(e) { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', warn);
+  var ok = 0, fail = 0, msg = '', evNames = {};
+  try {
+    var cfg = await _companionMailConfig();
+    for (var i = 0; i < mails.length; i++) {
+      if (st.stop) { msg = 'Der Versand wurde angehalten.'; break; }
+      var m = mails[i], fatal = false, called = false;
+      st.sending.i = i + 1; m.rows.forEach(function(r) { r.state = 'send'; }); renderCompanions();
+      try {
+        // Stand frisch prüfen: inzwischen eingetragen oder abgesagt?
+        var fr = await db.from('participants').select('*').in('id', m.rows.map(function(r) { return r.p.id; }));
+        if (fr.error) throw fr.error;
+        var open = [];
+        m.rows.forEach(function(r) {
+          var f = (fr.data || []).find(function(x) { return x.id === r.p.id; });
+          r.state = ''; delete st.sel[r.p.id];
+          if (!f || rpIsOut(f)) { r.missing = false; return; }
+          if (f.companion_id && f.companion_id !== r.p.companion_id) { r.missing = false; r.st = { code: 'ok' }; r.p = f; return; }
+          r.p = f; open.push(r);
+        });
+        if (!open.length) continue;
+        var p0 = open[0].p, tok = p0.edit_token;
+        if (!tok) {
+          tok = _adminRandomToken();
+          var ut = await db.from('participants').update({ edit_token: tok }).eq('id', p0.id).select('id');
+          if (ut.error || !ut.data || !ut.data.length) throw new Error('Änderungslink konnte nicht angelegt werden');
+          p0.edit_token = tok;
+        }
+        if (!(p0.event_id in evNames)) { var er = await db.from('events').select('name').eq('id', p0.event_id).single(); evNames[p0.event_id] = (er.data && er.data.name) || 'the tournament'; }
+        var link = _adminBaseUrl() + (m.t.group ? 'group-registration.html' : 'registration-form.html') + '?event=' + encodeURIComponent(p0.event_id || '') + '&edit=' + tok;
+        called = true;
+        try {
+          await _sendCompanionMail(cfg, m.t.mail, { firstname: m.t.first, name: m.t.name, event: evNames[p0.event_id], link: link,
+            players: open.map(function(r) { return '- ' + ((r.p.firstname || '') + ' ' + (r.p.lastname || '')).trim(); }).join('\n') });
+        } catch (me) {
+          var t = (me && (me.text || me.message)) || String(me);
+          if (/template/i.test(t)) { fatal = true; t = 'Die EmailJS-Vorlage „' + cfg.tpl + '“ wurde nicht gefunden.'; }
+          else if ((me && me.status === 426) || /quota/i.test(t)) { fatal = true; t = 'Das Monatskontingent bei EmailJS ist aufgebraucht.'; }
+          if (fatal) msg = t;
+          open.forEach(function(r) { st.sel[r.p.id] = true; });
+          throw new Error(t);
+        }
+        ok++;
+        var now = new Date().toISOString(), up = await db.from('participants').update({ companion_mail_sent_at: now }).in('id', open.map(function(r) { return r.p.id; })).select('id');
+        open.forEach(function(r) { r.p.companion_mail_sent_at = now; });
+        if (up.error || !up.data || up.data.length !== open.length) msg = 'Die Mails sind raus, der Versandstatus konnte aber nicht bei allen gespeichert werden.';
+      } catch (e) { fail++; m.rows.forEach(function(r) { if (r.missing) { r.state = 'fail'; r.err = e.message || String(e); } }); }
+      if (fatal) break;
+      if (called && i < mails.length - 1) await new Promise(function(res) { setTimeout(res, 1200); }); // EmailJS erlaubt höchstens 1 Mail pro Sekunde
+    }
+  } catch (e) { msg = 'Abgebrochen: ' + (e.message || e); }
+  window.removeEventListener('beforeunload', warn);
+  st.sending = null; st.step = 'list'; st.result = { ok: ok, fail: fail, msg: msg };
+  if (_cp === st) renderCompanions();
+  if (!document.getElementById('companionModal').classList.contains('open')) toast(gpCount(ok) + ' gesendet' + (fail ? ', ' + fail + ' fehlgeschlagen' : ''));
   if (currentPage === 'participants') loadParticipants().catch(function(e) { console.warn(e); });
 }
 
