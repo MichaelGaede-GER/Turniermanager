@@ -3063,6 +3063,8 @@ async function submitGroupRegistration() {
     var leaderEmail = v('g_email');
     if (leaderEmail) {
       var roomTypeLabelsMail = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
+      var oldLinks = existingGroupConfirm || {};
+      var mailConfirmToken = sharedConfirmToken || oldLinks.confirm_token, mailWithdrawToken = sharedWithdrawToken || oldLinks.withdraw_token;
       var groupEditLink = window.location.origin + window.location.pathname + '?event=' + eventId + '&edit=' + sharedEditToken;
       try {
         var groupSummary = rows.map(function(_mRow, _mi) {
@@ -3089,8 +3091,12 @@ async function submitGroupRegistration() {
           registration_summary: 'Gruppenanmeldung mit ' + rows.length + ' Teilnehmer'
             + (rows.length === 1 ? '' : 'n') + ' (Gruppencode: ' + groupCode + ')\n\n' + groupSummary,
           edit_link: groupEditLink,
-          confirm_link: sharedConfirmToken ? (CONFIRM_PAGE + '?confirm=' + sharedConfirmToken) : '',
-          withdraw_link: sharedWithdrawToken ? (CONFIRM_PAGE + '?withdraw=' + sharedWithdrawToken) : ''
+          // Nach einer Änderung gelten die vorhandenen Links der Gruppe weiter
+          confirm_link: mailConfirmToken ? (CONFIRM_PAGE + '?confirm=' + mailConfirmToken) : '',
+          withdraw_link: mailWithdrawToken ? (CONFIRM_PAGE + '?withdraw=' + mailWithdrawToken) : '',
+          has_confirm: !!mailConfirmToken && (!groupEditMode || (oldLinks.confirm_status || 'unconfirmed') === 'unconfirmed'),
+          has_edit: true, has_withdraw: !!mailWithdrawToken,
+          confirm_label: 'Confirm your group entry', edit_label: 'Modify your group entry', withdraw_label: 'Withdraw a person or the entire group'
         });
       } catch (e) { /* Bestätigungsmail ist optional, kein Blocker */ }
     }

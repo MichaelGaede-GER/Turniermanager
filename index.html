@@ -7005,7 +7005,23 @@ async function sendParticipantConfirmation(id, opts) {
   var p = pr.data;
   if (!p.email || !p.email.trim()) { if (!opts.bulk) toast('⚠ Keine E-Mail-Adresse hinterlegt – Versand nicht möglich.'); return false; }
 
-  if (!opts.bulk && !confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\nDie Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link sowie den Link zum digitalen Spielerpass.')) return false;
+  // Gruppe mit gemeinsamen Links? Dann dürfen Ändern/Bestätigen/Zurückziehen nur an den Gruppenleiter.
+  var isGroup = false;
+  if (p.withdraw_token || p.edit_token) {
+    var gq = db.from('participants').select('id', { count: 'exact', head: true });
+    gq = p.withdraw_token ? gq.eq('withdraw_token', p.withdraw_token) : gq.eq('edit_token', p.edit_token);
+    var gr = await gq;
+    if (gr.error) { toast('Gruppe konnte nicht geprüft werden: ' + gr.error.message); return false; }
+    isGroup = (gr.count || 0) > 1;
+  }
+  var leaderMail = String(p.group_leader_email || '').trim().toLowerCase();
+  var toLeader = isGroup && !!leaderMail && leaderMail === p.email.trim().toLowerCase();
+  var linksAllowed = !isGroup || toLeader;
+  var linkInfo = !isGroup ? 'Die Mail enthält den Bearbeiten-, Bestätigungs- und Rückzugs-Link sowie den Link zum digitalen Spielerpass.'
+    : toLeader ? 'GRUPPE: Die Adresse gehört dem Gruppenleiter. Die Links zum Bearbeiten, Bestätigen und Zurückziehen gelten für die ganze Gruppe.'
+    : 'GRUPPE: Diese Person ist Mitglied einer Gruppenanmeldung. Die Mail enthält die Buchungsdaten und den Spielerpass, aber KEINE Links zum Bearbeiten, Bestätigen oder Zurückziehen – diese bekommt nur der Gruppenleiter' + (leaderMail ? ' (' + p.group_leader_email + ').' : '. Es ist keine Gruppenleiter-Adresse hinterlegt.');
+
+  if (!opts.bulk && !confirm('Bestätigungs-/Verwaltungs-E-Mail an ' + p.firstname + ' ' + p.lastname + ' (' + p.email + ') senden?\n\n' + linkInfo)) return false;
 
   // Land mit Verbands-Bestätigungspflicht? (Einstellungen → Verbands-Zusatzmails)
   await _loadFederationRules();
@@ -7035,7 +7051,7 @@ async function sendParticipantConfirmation(id, opts) {
   try { var ev = await db.from('events').select('name').eq('id', p.event_id).single(); if (ev.data && ev.data.name) evName = ev.data.name; } catch (e) {}
 
   var base = _adminBaseUrl();
-  var editLink     = base + 'registration-form.html?event=' + encodeURIComponent(p.event_id || '') + '&edit=' + p.edit_token;
+  var editLink     = base + (isGroup ? 'group-registration.html' : 'registration-form.html') + '?event=' + encodeURIComponent(p.event_id || '') + '&edit=' + p.edit_token;
   var confirmLink  = base + 'confirm.html?confirm=' + p.confirm_token;
   var withdrawLink = base + 'confirm.html?withdraw=' + p.withdraw_token;
 
@@ -7117,9 +7133,14 @@ async function sendParticipantConfirmation(id, opts) {
       category: p.events || '-',
       arrival_date: p.arrival_date || '-',
       departure_date: p.departure_date || '-',
-      edit_link: editLink,
-      confirm_link: confirmLink,
-      withdraw_link: withdrawLink
+      edit_link: linksAllowed ? editLink : '',
+      confirm_link: linksAllowed ? confirmLink : '',
+      withdraw_link: linksAllowed ? withdrawLink : '',
+      has_edit: linksAllowed, has_withdraw: linksAllowed,
+      has_confirm: linksAllowed && !p.confirmed_at,
+      confirm_label: isGroup ? 'Confirm your group entry' : 'Confirm your entry',
+      edit_label: isGroup ? 'Modify your group entry' : 'Modify your entry',
+      withdraw_label: isGroup ? 'Withdraw a person or the entire group' : 'Withdraw your entry'
     });
     if (!opts.bulk) toast('📧 E-Mail an ' + p.email + ' gesendet' + (hasPass ? ', mit Pass-Link' : ''));
     if (!opts.bulk && !hasPass) alert('Die E-Mail wurde gesendet, aber OHNE Link zum Spielerpass.\n\nGrund: ' + passWhy);

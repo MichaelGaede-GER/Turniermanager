@@ -1095,7 +1095,15 @@ async function init() {
     // mit genau diesem Bearbeitungs-Token (kein direkter Tabellenzugriff mehr).
     var editRpc = await db.rpc('pub_get_registration', { p_token: editParam, p_event: String(eventId) });
     var editR = { data: (editRpc.data && editRpc.data.length) ? editRpc.data[0] : null };
-    if (editR.data) {
+    if (editRpc.data && editRpc.data.length > 1) {
+      // Gemeinsamer Link einer Gruppe: im Einzelformular würde die falsche Person geöffnet
+      var ebG = document.getElementById('errorBox');
+      document.getElementById('submitBtn').disabled = true;
+      ebG.style.display = 'block';
+      ebG.textContent = LANG === 'de'
+        ? '⚠️ Dieser Link gehört zu einer Gruppenanmeldung. Änderungen macht bitte der Gruppenleiter über den „Modify“-Link in seiner Bestätigungsmail.'
+        : '⚠️ This link belongs to a group registration. Changes can be made by the group leader via the “Modify” link in the group confirmation e-mail.';
+    } else if (editR.data) {
       // Endorsement abgelehnt → Zugang über den Änderungslink sperren und Hinweis zeigen.
       var _rej = editR.data.endorsement_status === 'rejected';
       var _rejReason = editR.data.endorsement_reason || '';
@@ -1557,7 +1565,8 @@ async function sendCompanionMail(row) {
       package: row.package || '-', room_type: rl[row.room_type] || row.room_type || '-', hotel: row.hotel || '-', check_in: row.checkin || '-', check_out: row.checkout || '-',
       category: row.events || '-', arrival_date: row.arrival_date || '-', departure_date: row.departure_date || '-',
       edit_link: window.location.origin + window.location.pathname + '?event=' + eventId + '&edit=' + row.edit_token,
-      confirm_link: CONFIRM_PAGE + '?confirm=' + row.confirm_token, withdraw_link: CONFIRM_PAGE + '?withdraw=' + row.withdraw_token
+      confirm_link: CONFIRM_PAGE + '?confirm=' + row.confirm_token, withdraw_link: CONFIRM_PAGE + '?withdraw=' + row.withdraw_token,
+      has_confirm: true, has_edit: true, has_withdraw: true, confirm_label: 'Confirm your entry', edit_label: 'Modify your entry', withdraw_label: 'Withdraw your entry'
     });
     return true;
   } catch (e) { console.warn('Mail Begleitperson', e); return false; }
@@ -2680,7 +2689,10 @@ async function submitRegistration() {
         departure_date: row.departure_date || '-',
         edit_link: editLink,
         confirm_link: (r.data && r.data.confirm_token) ? (CONFIRM_PAGE + '?confirm=' + r.data.confirm_token) : '',
-        withdraw_link: (r.data && r.data.withdraw_token) ? (CONFIRM_PAGE + '?withdraw=' + r.data.withdraw_token) : ''
+        withdraw_link: (r.data && r.data.withdraw_token) ? (CONFIRM_PAGE + '?withdraw=' + r.data.withdraw_token) : '',
+        has_confirm: !!(r.data && r.data.confirm_token) && (!editingParticipantId || (r.data.confirm_status || 'unconfirmed') === 'unconfirmed'),
+        has_edit: !!editLink, has_withdraw: !!(r.data && r.data.withdraw_token),
+        confirm_label: 'Confirm your entry', edit_label: 'Modify your entry', withdraw_label: 'Withdraw your entry'
       });
     } catch (e) { /* Bestätigungsmail ist optional, kein Blocker */ }
   }

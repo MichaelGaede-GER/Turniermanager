@@ -21,6 +21,18 @@
          cursor:pointer;margin:6px 4px;font-family:inherit}
   .btn-danger{background:#dc2626;color:#fff}
   .btn-danger:hover{background:#b91c1c}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .wd-opt{display:flex;gap:10px;align-items:flex-start;text-align:left;border:2px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:15px;font-weight:600;cursor:pointer}
+  .wd-opt.on{border-color:#2563eb;background:#eff6ff}
+  .wd-opt.on.red{border-color:#dc2626;background:#fef2f2}
+  .wd-opt input,.wd-person input{margin-top:3px;width:17px;height:17px;flex:none}
+  .wd-opt small{display:block;font-weight:400;color:#64748b;margin-top:2px}
+  .wd-box{text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin:4px 0 18px}
+  .wd-box.red{background:#fef2f2;border-color:#fca5a5}
+  .wd-person{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #e2e8f0;font-size:15px}
+  .wd-person.out{opacity:.5;text-decoration:line-through}
+  .wd-meta{font-size:13px;color:#64748b}
+  .wd-in{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px;font-family:inherit}
   .btn-ghost{background:#e2e8f0;color:#334155}
   .btn-ghost:hover{background:#cbd5e1}
   .spinner{width:34px;height:34px;border:4px solid #e2e8f0;border-top-color:#2563eb;
@@ -43,7 +55,7 @@ const SUPABASE_KEY     = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhY
 const EMAILJS_PUBLIC   = 'iTmRZnd2JRJc7KuFb';
 const EMAILJS_SERVICE  = 'service_o7rgokk';
 const EMAILJS_TPL_WD   = 'template_withdraw';   // EmailJS erlaubt max. 24 Zeichen
-const CONFIRM_VERSION = 'v5';
+const CONFIRM_VERSION = 'v6';
 const BASE_URL = window.location.origin + window.location.pathname;
 // =====================================================================
 
@@ -55,6 +67,24 @@ try { var sl = localStorage.getItem('regFormLang'); if (sl) LANG = sl; } catch (
 
 var TX = {
   en: {
+    gw_t: 'Withdraw from a group registration', gw_p: 'Who should be withdrawn? Nothing happens until you confirm the link in a second email.',
+    gw_persons: 'Withdraw individual person(s)', gw_persons_s: 'Everyone else in the group stays registered.',
+    gw_group: 'Withdraw the ENTIRE group', gw_group_s: 'All {N} registered participants will be withdrawn.',
+    gw_pick: 'Please tick the person(s) to be withdrawn:', gw_out: 'already withdrawn',
+    gw_warn: '\u26a0\ufe0f ATTENTION: All {N} participants will be withdrawn:',
+    gw_code: 'To confirm, please enter the group code (GRP-\u2026 from your registration email):',
+    gw_next: 'Continue \u2013 send security email',
+    er_scope: 'Please choose: individual person(s) or the entire group.', er_person: 'Please tick at least one person.',
+    er_all: 'You have ticked everyone. Please choose \u201cWithdraw the ENTIRE group\u201d instead.',
+    er_code: 'The group code is not correct.', er_person_bad: 'The selection is no longer up to date. Please reload the page.',
+    er_mail: 'No email address of the group leader is stored. Please contact the tournament office.',
+    gm_p: 'For security we have sent an email to <span class="name">{MAIL}</span>. Only after confirming it there within 24 hours will the following be withdrawn:',
+    fc_t: 'Final confirmation', fc_group: 'The ENTIRE group ({N} participants) will be withdrawn:', fc_persons: 'The following person(s) will be withdrawn:',
+    fc_rest: 'All other participants of the group stay registered.', fc_yes: 'Withdraw now \u2013 final', fc_no: 'Cancel \u2013 withdraw nobody',
+    fx_t: 'Withdrawal completed', fx_p: 'The following registration(s) have been withdrawn. The tournament office has been informed.',
+    ca_t: 'Cancelled', ca_p: 'Nobody has been withdrawn. All registrations remain active.',
+    us_t: 'Already completed', us_p: 'This withdrawal has already been carried out.',
+    cl_t: 'Link no longer valid', cl_p: 'This request was cancelled or replaced by a newer one. Nobody was withdrawn via this link.',
     wait: 'Please wait \u2026', confirming: 'Confirming your registration \u2026',
     processing: 'Processing your request \u2026', withdrawing: 'Withdrawing your registration \u2026',
     err_t: 'Something went wrong', err_p: 'Your request could not be processed. Please contact the tournament office.',
@@ -84,6 +114,24 @@ var TX = {
     home_t: 'MG Sports &amp; Eventmanagement', home_p: 'This page is only opened via the links in our emails.'
   },
   de: {
+    gw_t: 'R\u00fccktritt aus einer Gruppenanmeldung', gw_p: 'Wer soll zur\u00fcckgezogen werden? Es passiert nichts, bevor du den Link in einer zweiten E-Mail best\u00e4tigst.',
+    gw_persons: 'Einzelne Person(en) zur\u00fcckziehen', gw_persons_s: 'Alle anderen der Gruppe bleiben angemeldet.',
+    gw_group: 'GESAMTE Gruppe zur\u00fcckziehen', gw_group_s: 'Alle {N} angemeldeten Teilnehmer werden zur\u00fcckgezogen.',
+    gw_pick: 'Bitte die Person(en) ankreuzen, die zur\u00fcckgezogen werden:', gw_out: 'bereits zur\u00fcckgezogen',
+    gw_warn: '\u26a0\ufe0f ACHTUNG: Alle {N} Teilnehmer werden zur\u00fcckgezogen:',
+    gw_code: 'Zur Best\u00e4tigung bitte den Gruppencode eingeben (GRP-\u2026 aus der Anmeldebest\u00e4tigung):',
+    gw_next: 'Weiter \u2013 Sicherheits-Mail senden',
+    er_scope: 'Bitte w\u00e4hlen: einzelne Person(en) oder die gesamte Gruppe.', er_person: 'Bitte mindestens eine Person ankreuzen.',
+    er_all: 'Es sind alle angekreuzt. Bitte stattdessen \u201eGESAMTE Gruppe zur\u00fcckziehen\u201c w\u00e4hlen.',
+    er_code: 'Der Gruppencode stimmt nicht.', er_person_bad: 'Die Auswahl ist nicht mehr aktuell. Bitte die Seite neu laden.',
+    er_mail: 'Es ist keine E-Mail-Adresse des Gruppenleiters hinterlegt. Bitte wende dich an das Turnierb\u00fcro.',
+    gm_p: 'Zur Sicherheit haben wir eine E-Mail an <span class="name">{MAIL}</span> geschickt. Erst nach der Best\u00e4tigung dort innerhalb von 24 Stunden wird zur\u00fcckgezogen:',
+    fc_t: 'Letzte Best\u00e4tigung', fc_group: 'Die GESAMTE Gruppe ({N} Teilnehmer) wird zur\u00fcckgezogen:', fc_persons: 'Folgende Person(en) werden zur\u00fcckgezogen:',
+    fc_rest: 'Alle anderen Teilnehmer der Gruppe bleiben angemeldet.', fc_yes: 'Endg\u00fcltig zur\u00fcckziehen', fc_no: 'Abbrechen \u2013 niemanden zur\u00fcckziehen',
+    fx_t: 'R\u00fccktritt abgeschlossen', fx_p: 'Folgende Anmeldung(en) wurden zur\u00fcckgezogen. Das Turnierb\u00fcro wurde informiert.',
+    ca_t: 'Abgebrochen', ca_p: 'Es wurde niemand zur\u00fcckgezogen. Alle Anmeldungen bleiben aktiv.',
+    us_t: 'Bereits erledigt', us_p: 'Dieser R\u00fccktritt wurde bereits durchgef\u00fchrt.',
+    cl_t: 'Link nicht mehr g\u00fcltig', cl_p: 'Diese Anfrage wurde abgebrochen oder durch eine neuere ersetzt. \u00dcber diesen Link wurde niemand zur\u00fcckgezogen.',
     wait: 'Einen Moment bitte \u2026', confirming: 'Anmeldung wird best\u00e4tigt \u2026',
     processing: 'Anfrage wird verarbeitet \u2026', withdrawing: 'Anmeldung wird zur\u00fcckgezogen \u2026',
     err_t: 'Es ist ein Fehler aufgetreten', err_p: 'Die Anfrage konnte nicht verarbeitet werden. Bitte wende dich an das Turnierb\u00fcro.',
@@ -199,138 +247,168 @@ function wdReasonHtml() {
     + '</select>'
     + '<textarea id="wdDetails" rows="3" placeholder="' + (de ? 'Details (bei „Sonstiges“ Pflicht)' : 'Details (required for “Other”)') + '" '
     + 'style="width:100%;margin-top:8px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;font-family:inherit"></textarea>'
-    + '<div id="wdReasonErr" style="display:none;color:#dc2626;font-size:13px;margin-top:6px"></div>'
     + '</div>';
 }
 
-// ---------- Modus 2: Withdraw anfordern -----------------------------
-// Zuerst eine Vorschau laden (Name + Altersklasse), damit der Teilnehmer
-// visuell pruefen kann, dass er die richtige Anmeldung zurueckzieht.
+// ---------- Modus 2: Rücktritt anfordern -----------------------------
+// Einzelanmeldung: Vorschau + Grund. Gruppe: zuerst einzelne Person(en) ODER ganze Gruppe
+// wählen; die ganze Gruppe verlangt zusätzlich den Gruppencode. Alles wird in der
+// Datenbank erneut geprüft (pub_withdraw_request).
+var wdState = null; // { token, info, scope }
+function techErr(res) {
+  return '<br><span style="font-size:11px;color:#94a3b8;word-break:break-all">' + t('mf_detail')
+    + esc(res.error ? (res.error.message || JSON.stringify(res.error)) : ((res.data && res.data.code) || 'n/a')) + '</span>';
+}
+function nameList(names) {
+  return (names || []).map(function (n) { return '<div style="padding:6px 0;border-top:1px solid #e2e8f0" class="name">' + esc(n) + '</div>'; }).join('');
+}
+function personMeta(it) { return esc([it.category, it.role, it.country].filter(Boolean).join(' \u00b7 ')); }
+
 async function withdrawPrompt(token) {
   busy(t('wait'));
-  var res = await db.rpc('withdraw_preview', { p_token: token });
+  var res = await db.rpc('pub_withdraw_info', { p_token: token });
   var d = (res && res.data) || {};
-
   if (res.error || !d.ok) {
-    var msg = d.code === 'not_found' ? t('e_nf') : t('err_p');
-    // Vollstaendige Rohantwort anzeigen, damit die Ursache eindeutig erkennbar ist.
-    var det = '';
-    try {
-      det = 'error=' + JSON.stringify(res.error)
-          + ' | data=' + JSON.stringify(res.data)
-          + ' | token=' + String(token).slice(0, 12) + '…(' + String(token).length + ')';
-    } catch (e3) { det = 'n/a'; }
-    console.error('withdraw_preview', res, 'token:', token);
-    return render('\u2139\ufe0f', t('np_t'),
-      msg + '<br><span style="font-size:11px;color:#94a3b8;word-break:break-all">'
-        + t('mf_detail') + esc(det) + '</span>');
+    console.error('pub_withdraw_info', res);
+    return render('\u2139\ufe0f', t('np_t'), (d.code === 'not_found' ? t('e_nf') : t('err_p')) + techErr(res));
   }
-  if (d.status === 'withdrawn') return render('\u2139\ufe0f', t('np_t'), t('e_aw'));
+  if (!d.open) return render('\u2139\ufe0f', t('np_t'), t('e_aw'));
+  wdState = { token: token, info: d, scope: d.is_group ? '' : 'single' };
+  var evHtml = d.event_name ? '<div style="font-size:12px;color:#94a3b8;margin-top:10px">' + esc(d.event_name) + '</div>' : '';
+  var open = d.items.filter(function (i) { return !i.withdrawn; }), html;
 
-  var items = d.items || [];
-  var n = d.count || items.length || 1;
-
-  var listHtml = '<div style="text-align:left;background:#f8fafc;border:1px solid #e2e8f0;'
-    + 'border-radius:10px;padding:14px 16px;margin:4px 0 18px">'
-    + '<div style="font-size:13px;color:#64748b;margin-bottom:10px">' + t('wp_check') + '</div>'
-    + items.map(function (it) {
-        var meta = [it.category, it.role, it.country].filter(Boolean).join(' \u00b7 ');
-        return '<div style="padding:6px 0;border-top:1px solid #e2e8f0">'
-          + '<div class="name" style="font-size:15px">' + esc(it.name || '\u2013') + '</div>'
-          + (meta ? '<div style="font-size:13px;color:#64748b">' + esc(meta) + '</div>' : '')
-          + '</div>';
-      }).join('')
-    + (d.event_name ? '<div style="font-size:12px;color:#94a3b8;margin-top:10px">'
-        + esc(d.event_name) + '</div>' : '')
-    + '</div>';
-
-  var txt = (n > 1 ? t('wp_p_group').replace('{N}', n) : t('wp_p')) + '</p>' + listHtml + wdReasonHtml() + '<p>';
-
-  render('\u26a0\ufe0f', t('wp_t'), txt,
-    '<button class="btn-danger" id="wdYes">' + t('wp_yes') + '</button>'
-    + '<button class="btn-ghost" id="wdNo">' + t('wp_no') + '</button>');
-  document.getElementById('wdYes').onclick = function () { doWithdrawRequest(token); };
-  document.getElementById('wdNo').onclick  = function () { window.location.href = BASE_URL; };
+  if (!d.is_group) {
+    html = '<p>' + t('wp_p') + '</p><div class="wd-box"><div class="wd-meta" style="margin-bottom:8px">' + t('wp_check') + '</div>'
+      + '<div class="name">' + esc(d.items[0].name) + '</div><div class="wd-meta">' + personMeta(d.items[0]) + '</div>' + evHtml + '</div>';
+  } else {
+    html = '<p>' + t('gw_p') + '</p>'
+      + '<label class="wd-opt" id="optPersons"><input type="radio" name="wdScope" value="persons"><span>' + t('gw_persons') + '<small>' + t('gw_persons_s') + '</small></span></label>'
+      + '<label class="wd-opt red" id="optGroup"><input type="radio" name="wdScope" value="group"><span>' + t('gw_group') + '<small>' + t('gw_group_s').replace('{N}', open.length) + '</small></span></label>'
+      + '<div class="wd-box" id="boxPersons" style="display:none"><div style="font-size:14px;font-weight:600;margin-bottom:8px">' + t('gw_pick') + '</div>'
+      + d.items.map(function (i) {
+          return '<label class="wd-person' + (i.withdrawn ? ' out' : '') + '"><input type="checkbox" name="wdPerson" value="' + esc(i.id) + '"' + (i.withdrawn ? ' disabled' : '') + '>'
+            + '<span><span class="name">' + esc(i.name || '\u2013') + '</span><br><span class="wd-meta">' + personMeta(i) + (i.withdrawn ? ' \u00b7 ' + t('gw_out') : '') + '</span></span></label>';
+        }).join('') + evHtml + '</div>'
+      + '<div class="wd-box red" id="boxGroup" style="display:none"><div style="font-weight:700;color:#b91c1c;margin-bottom:8px">' + t('gw_warn').replace('{N}', open.length) + '</div>'
+      + nameList(open.map(function (i) { return i.name; })) + evHtml
+      + '<label for="wdCode" style="display:block;font-size:13px;font-weight:600;margin:14px 0 6px">' + t('gw_code') + '</label>'
+      + '<input class="wd-in" id="wdCode" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>';
+  }
+  card.innerHTML = '<div class="icon">\u26a0\ufe0f</div><h1>' + t(d.is_group ? 'gw_t' : 'wp_t') + '</h1>' + html
+    + '<div id="wdRest"' + (d.is_group ? ' style="display:none"' : '') + '>' + wdReasonHtml() + '</div>'
+    + '<div id="wdErr" role="alert" style="display:none;color:#dc2626;font-size:14px;font-weight:600;margin-bottom:10px"></div>'
+    + '<button class="btn-danger" id="wdYes">' + t(d.is_group ? 'gw_next' : 'wp_yes') + '</button><button class="btn-ghost" id="wdNo">' + t('wp_no') + '</button>'
+    + '<div class="muted">MG Sports &amp; Eventmanagement</div>';
+  card.querySelectorAll('input[name=wdScope]').forEach(function (r) {
+    r.onchange = function () {
+      wdState.scope = r.value;
+      document.getElementById('optPersons').classList.toggle('on', r.value === 'persons');
+      document.getElementById('optGroup').classList.toggle('on', r.value === 'group');
+      document.getElementById('boxPersons').style.display = r.value === 'persons' ? '' : 'none';
+      document.getElementById('boxGroup').style.display = r.value === 'group' ? '' : 'none';
+      document.getElementById('wdRest').style.display = '';
+      wdErr('');
+    };
+  });
+  document.getElementById('wdYes').onclick = doWithdrawRequest;
+  document.getElementById('wdNo').onclick = function () { render('\u2139\ufe0f', t('ca_t'), t('ca_p')); };
+}
+function wdErr(msg) {
+  var el = document.getElementById('wdErr');
+  if (el) { el.textContent = msg; el.style.display = msg ? 'block' : 'none'; }
 }
 
-async function doWithdrawRequest(token) {
-  // Grund ist Pflicht und wird vor dem eigentlichen Rücktritt gespeichert
-  var reasonEl = document.getElementById('wdReason'), detEl = document.getElementById('wdDetails');
-  var reason = reasonEl ? reasonEl.value : '', details = detEl ? detEl.value.trim() : '';
-  var errEl = document.getElementById('wdReasonErr');
-  if (!reason || (reason === 'Other' && !details)) {
-    if (errEl) { errEl.style.display = 'block'; errEl.textContent = !reason
-      ? (LANG === 'de' ? 'Bitte einen Grund auswählen.' : 'Please select a reason.')
-      : (LANG === 'de' ? 'Bitte den Grund angeben.' : 'Please specify your reason.'); }
-    return;
+async function doWithdrawRequest() {
+  var st = wdState, btn = document.getElementById('wdYes');
+  if (!st.scope) return wdErr(t('er_scope'));
+  var ids = null, code = null;
+  if (st.scope === 'persons') {
+    ids = Array.prototype.map.call(card.querySelectorAll('input[name=wdPerson]:checked'), function (c) { return c.value; });
+    if (!ids.length) return wdErr(t('er_person'));
+    if (st.info.open > 1 && ids.length === st.info.open) return wdErr(t('er_all'));
+  } else if (st.scope === 'group') {
+    code = document.getElementById('wdCode').value.trim();
+    if (!code) return wdErr(t('er_code'));
   }
+  var reason = document.getElementById('wdReason').value, details = document.getElementById('wdDetails').value.trim();
+  if (!reason) return wdErr(LANG === 'de' ? 'Bitte einen Grund auswählen.' : 'Please select a reason.');
+  if (reason === 'Other' && !details) return wdErr(LANG === 'de' ? 'Bitte den Grund angeben.' : 'Please specify your reason.');
+  wdErr(''); btn.disabled = true;
+
+  var res = await db.rpc('pub_withdraw_request', { p_token: st.token, p_scope: st.scope, p_ids: ids, p_group_code: code, p_reason: reason, p_details: details || null });
+  var d = (res && res.data) || {};
+  if (res.error || !d.ok) {
+    btn.disabled = false;
+    console.error('pub_withdraw_request', res);
+    var msgs = { bad_group_code: 'er_code', no_person: 'er_person', use_group: 'er_all', bad_person: 'er_person_bad', bad_scope: 'er_person_bad',
+      no_mail: 'er_mail', not_found: 'e_nf', already_withdrawn: 'e_aw', not_confirmed: 'e_nc' };
+    return wdErr(msgs[d.code] ? t(msgs[d.code]) : t('err_p') + ' (' + ((res.error && res.error.message) || d.code || '?') + ')');
+  }
+
   busy(t('processing'));
-  var rr = await db.rpc('pub_set_withdraw_reason', { p_token: token, p_reason: reason, p_details: details || null });
-  if (rr.error) console.warn('pub_set_withdraw_reason', rr.error);
-  var res = await db.rpc('request_withdraw', { p_token: token });
-  if (res.error) {
-    console.error('request_withdraw', res);
-    return render('\u26a0\ufe0f', t('err_t'), t('err_p')
-      + '<br><span style="font-size:11px;color:#94a3b8;word-break:break-all">'
-      + t('mf_detail') + esc(res.error.message || JSON.stringify(res.error)) + '</span>');
-  }
-  var d = res.data || {};
-
-  if (!d.ok) {
-    var msg = d.code === 'not_found' ? t('e_nf')
-            : d.code === 'already_withdrawn' ? t('e_aw')
-            : d.code === 'not_confirmed' ? t('e_nc') : t('err_p');
-    return render('\u2139\ufe0f', t('np_t'), msg);
-  }
-
+  var isGroup = d.scope === 'group', names = d.names || [];
   try {
     await emailjs.send(EMAILJS_SERVICE, EMAILJS_TPL_WD, {
-      to_email: d.email,
-      to_name: d.name,
-      confirm_url: BASE_URL + '?wdc=' + encodeURIComponent(token)
+      to_email: d.email, to_name: d.name, event_name: d.event_name || 'the tournament',
+      // Wer wird zurückgezogen? (Vorlage: {{withdraw_title}}, {{withdraw_names}}, {{withdraw_note}})
+      withdraw_title: isGroup ? 'ENTIRE GROUP (' + d.count + ' participants)' : d.scope === 'persons' ? d.count + ' person(s) from your group' : 'Your registration',
+      withdraw_names: names.join('\n'), withdraw_count: String(d.count),
+      withdraw_note: isGroup ? 'All participants listed will be withdrawn.' : d.scope === 'persons' ? 'All other participants of your group stay registered.' : '',
+      confirm_url: BASE_URL + '?wdc=' + encodeURIComponent(d.request)
     });
-    render('\ud83d\udce7', t('ml_t'), t('ml_p').replace('{MAIL}', esc(d.email)));
+    card.innerHTML = '<div class="icon">\ud83d\udce7</div><h1>' + t('ml_t') + '</h1><p>' + t('gm_p').replace('{MAIL}', esc(d.email)) + '</p>'
+      + '<div class="wd-box">' + nameList(names) + '</div><div class="muted">MG Sports &amp; Eventmanagement</div>';
   } catch (e) {
-    // Mailversand fehlgeschlagen -> Anfrage zuruecknehmen, damit die Anmeldung
-    // nicht dauerhaft im Zustand "withdraw_pending" haengen bleibt.
-    try { await db.rpc('cancel_withdraw_request', { p_token: token }); } catch (e2) {}
+    // Mailversand fehlgeschlagen -> Anfrage verwerfen, damit niemand in „angefragt" hängen bleibt
+    try { await db.rpc('pub_withdraw_cancel', { p_code: d.request }); } catch (e2) {}
     var detail = (e && (e.text || e.message)) ? String(e.text || e.message) : '';
-    render('\u26a0\ufe0f', t('mf_t'),
-      t('mf_p') + '<br><br><strong>' + t('mf_note') + '</strong>'
+    render('\u26a0\ufe0f', t('mf_t'), t('mf_p') + '<br><br><strong>' + t('mf_note') + '</strong>'
       + (detail ? '<br><span style="font-size:12px;color:#94a3b8">' + t('mf_detail') + esc(detail) + '</span>' : ''));
   }
 }
 
-// ---------- Modus 3: Withdraw ausfuehren ----------------------------
-async function doWithdrawConfirm(token) {
+// ---------- Modus 3: Link aus der zweiten Mail -----------------------
+// Das Öffnen zeigt nur an, wer zurückgezogen wird. Erst der rote Button führt es aus.
+async function withdrawFinalPrompt(code) {
+  busy(t('wait'));
+  var res = await db.rpc('pub_withdraw_request_info', { p_code: code });
+  var d = (res && res.data) || {};
+  if (res.error) return render('\u26a0\ufe0f', t('err_t'), t('err_p') + techErr(res));
+  if (!d.ok || d.status === 'expired') return render('\u23f0', t('wex_t'), t('wex_p'));
+  if (d.status === 'used') return render('\u2139\ufe0f', t('us_t'), t('us_p'));
+  if (d.status !== 'open') return render('\u2139\ufe0f', t('cl_t'), t('cl_p'));
+  var isGroup = d.scope === 'group';
+  card.innerHTML = '<div class="icon">\u26a0\ufe0f</div><h1>' + t('fc_t') + '</h1>'
+    + '<div class="wd-box' + (isGroup ? ' red' : '') + '"><div style="font-weight:700;margin-bottom:8px' + (isGroup ? ';color:#b91c1c' : '') + '">'
+    + t(isGroup ? 'fc_group' : 'fc_persons').replace('{N}', d.count) + '</div>' + nameList(d.names)
+    + (d.event_name ? '<div style="font-size:12px;color:#94a3b8;margin-top:10px">' + esc(d.event_name) + '</div>' : '') + '</div>'
+    + (d.scope === 'persons' ? '<p>' + t('fc_rest') + '</p>' : '')
+    + '<button class="btn-danger" id="wdFinal">' + t('fc_yes') + '</button><button class="btn-ghost" id="wdStop">' + t('fc_no') + '</button>'
+    + '<div class="muted">MG Sports &amp; Eventmanagement</div>';
+  document.getElementById('wdFinal').onclick = function () { doWithdrawExecute(code); };
+  document.getElementById('wdStop').onclick = async function () {
+    busy(t('wait'));
+    var r = await db.rpc('pub_withdraw_cancel', { p_code: code });
+    if (r.error) return render('\u26a0\ufe0f', t('err_t'), t('err_p') + techErr(r));
+    render('\u2139\ufe0f', t('ca_t'), t('ca_p'));
+  };
+}
+async function doWithdrawExecute(code) {
   busy(t('withdrawing'));
-  var res = await db.rpc('confirm_withdraw', { p_token: token });
-  if (res.error) {
-    console.error('confirm_withdraw', res);
-    return render('\u26a0\ufe0f', t('err_t'), t('err_p')
-      + '<br><span style="font-size:11px;color:#94a3b8;word-break:break-all">'
-      + t('mf_detail') + esc(res.error.message || JSON.stringify(res.error)) + '</span>');
-  }
-  var d = res.data || {};
-  var name = esc((d.name || '').trim());
-
-  if (d.code === 'withdrawn' || d.code === 'already_withdrawn') {
-    // Rücktritt mit Grund in die Liste der Turnier-Rückzüge übernehmen
-    try { await db.rpc('pub_finalize_withdraw', { p_token: token }); } catch (e) { console.warn('pub_finalize_withdraw', e); }
-    render('\u2705', t('fin_t'),
-      t('fin_p').replace('{NAME}', (name && (d.count || 1) === 1) ? ' <span class="name">' + name + '</span>' : ''));
-  } else if (d.code === 'expired') {
-    render('\u23f0', t('wex_t'), t('wex_p'));
-  } else {
-    render('\u274c', t('inv_t'), t('inv_p'));
-  }
+  var res = await db.rpc('pub_withdraw_execute', { p_code: code });
+  var d = (res && res.data) || {};
+  if (res.error) { console.error('pub_withdraw_execute', res); return render('\u26a0\ufe0f', t('err_t'), t('err_p') + techErr(res)); }
+  if (d.code === 'withdrawn') render('\u2705', t('fx_t'), t('fx_p') + '</p><div class="wd-box">' + nameList(d.names) + '</div><p>');
+  else if (d.code === 'used') render('\u2139\ufe0f', t('us_t'), t('us_p'));
+  else if (d.code === 'cancelled') render('\u2139\ufe0f', t('cl_t'), t('cl_p'));
+  else render('\u23f0', t('wex_t'), t('wex_p'));
 }
 
 // ---------- Router --------------------------------------------------
 function route() {
   var c = qs.get('confirm'), wd = qs.get('withdraw'), wdc = qs.get('wdc');
   if (c)        doConfirm(c);
-  else if (wdc) doWithdrawConfirm(wdc);
+  else if (wdc) withdrawFinalPrompt(wdc);
   else if (wd)  withdrawPrompt(wd);
   else          render('\ud83c\udfc6', t('home_t'), t('home_p')
                   + '<br><span style="font-size:10px;color:#cbd5e1">' + CONFIRM_VERSION + '</span>');
