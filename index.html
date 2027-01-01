@@ -2246,6 +2246,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <label class="btn" style="cursor:pointer">⬆ CSV importieren<input type="file" id="personImportFile" accept=".csv" style="display:none" onchange="runPersonImport(this)"></label>
             <button class="btn" onclick="openEsfRankingImport()">🏆 ESF Jugend-Ranking</button>
             <button class="btn" onclick="openMastersRankingImport()">🏆 ESF Masters-Ranking</button>
+            <button class="btn" onclick="openPersonDuplicates()" title="Mehrfach vorhandene Personen finden und zusammenführen">👥 Doppelte Personen</button>
             <button class="btn" onclick="exportPersonsCSV()">⬇ Kontakte exportieren</button>
             <button class="btn" style="background:var(--orange-bg,#fff3e0);color:#e65100" onclick="migratePersonMediaToStorage()" title="Verschiebt bestehende Fotos/Dokumente aus der Datenbank in Supabase Storage, um Speicherplatz zu sparen">🗜️ Fotos in Storage verschieben</button>
             <button class="btn primary" onclick="openPersonModal()">+ Person hinzufügen</button>
@@ -15300,6 +15301,115 @@ function endorsementBadge(p) {
   return '<span style="background:var(--amber-bg,#3a2f00);color:var(--amber,#e0a800);font-size:10px;font-weight:600;padding:3px 8px;border-radius:20px;border:1px solid var(--amber,#e0a800)">⏳ Ausstehend</span>';
 }
 
+// ===================== DOPPELTE PERSONEN ZUSAMMENFÜHREN =====================
+var PD_SKIP = ['id', 'created_at', 'updated_at', 'qr_token'], PD_OR = ['penalty', 'dietary_vegetarian', 'dietary_vegan'], _pd = null;
+var PD_LABELS = { lastname:'Nachname', firstname:'Vorname', country:'Land', dob:'Geburtsdatum', gender:'Geschlecht', role:'Rolle', verein:'Verein', bundesland:'Bundesland', member_id:'ESID', national_id:'National ID', wsf_spin:'WSF Spin', passport_id:'Passnummer', email:'E-Mail', mobile:'Mobil', photo_url:'Foto', passport_doc_url:'Passdatei', coach_name:'Coach', coach_esid:'Coach ESID', comments:'Kommentar', penalty_reason:'Sperrgrund', endorsement_status:'Endorsement', squashlevels_id:'Squashlevels-ID', squashlevels_rating:'Squash-Rating' };
+function pdHas(v) { return v !== null && v !== undefined && v !== '' && v !== false; }
+function pdFilled(p) { return Object.keys(p).filter(function(k) { return PD_SKIP.indexOf(k) < 0 && pdHas(p[k]); }).length; }
+function pdNorm(v) { return String(typeof v === 'object' ? JSON.stringify(v) : v).trim().toLowerCase(); }
+function pdPlainName(p) { return psName(p).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[|\s-]+/).filter(Boolean).sort().join(' '); }
+function pdTime(p) { return p.updated_at || p.created_at || ''; }
+// Gruppen: gleiche ESID, dazu Einträge ohne ESID mit gleichem Namen und Geburtsdatum
+function pdGroups(persons) {
+  var byId = {}, byNd = {};
+  persons.forEach(function(p) {
+    var id = psEsid(p.member_id); if (id) (byId[id] = byId[id] || []).push(p);
+    if (p.dob && pdPlainName(p)) { var k = pdPlainName(p) + '|' + p.dob; (byNd[k] = byNd[k] || []).push(p); }
+  });
+  var noId = [];
+  Object.keys(byNd).forEach(function(k) {
+    var none = byNd[k].filter(function(p) { return !psEsid(p.member_id); }), ids = Object.keys(byNd[k].reduce(function(o, p) { if (psEsid(p.member_id)) o[psEsid(p.member_id)] = 1; return o; }, {}));
+    if (!none.length || ids.length > 1) return;
+    if (ids.length) byId[ids[0]] = byId[ids[0]].concat(none); else if (none.length > 1) noId.push(none);
+  });
+  return Object.keys(byId).map(function(k) { return byId[k]; }).filter(function(g) { return g.length > 1; }).concat(noId).map(function(rows) {
+    rows = rows.slice().sort(function(a, b) { return pdFilled(b) - pdFilled(a) || String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+    var names = {}, dobs = {}; rows.forEach(function(p) { names[pdPlainName(p)] = 1; if (p.dob) dobs[p.dob] = 1; });
+    var g = { rows: rows, warn: Object.keys(names).length > 1 ? 'Unterschiedliche Namen' : Object.keys(dobs).length > 1 ? 'Unterschiedliche Geburtsdaten' : '', conf: [] };
+    var cols = {}; rows.forEach(function(p) { Object.keys(p).forEach(function(c) { cols[c] = 1; }); });
+    var newest = rows.slice().sort(function(a, b) { return pdTime(b).localeCompare(pdTime(a)); });
+    Object.keys(cols).forEach(function(c) {
+      if (PD_SKIP.indexOf(c) >= 0 || PD_OR.indexOf(c) >= 0 || c === 'comments' || c === 'member_id') return;
+      var vals = []; newest.forEach(function(p) { if (pdHas(p[c]) && !vals.some(function(v) { return pdNorm(v) === pdNorm(p[c]); })) vals.push(p[c]); });
+      if (vals.length > 1) g.conf.push({ col: c, vals: vals, pick: 0 });   // neuester Wert zuerst
+    });
+    return g;
+  }).sort(function(a, b) { return (b.warn ? 1 : 0) - (a.warn ? 1 : 0) || rpName(a.rows[0]).localeCompare(rpName(b.rows[0]), 'de'); });
+}
+function pdMerged(g) {
+  var keep = g.rows[0], out = {};
+  g.rows.slice(1).forEach(function(p) { Object.keys(p).forEach(function(c) {
+    if (['id', 'created_at', 'updated_at'].indexOf(c) < 0 && pdHas(p[c]) && !pdHas(keep[c]) && !(c in out)) out[c] = p[c];
+  }); });
+  PD_OR.forEach(function(c) { if (g.rows.some(function(p) { return p[c] === true; })) out[c] = true; });   // eine Sperre bleibt immer erhalten
+  var com = []; g.rows.forEach(function(p) { var v = String(p.comments || '').trim(); if (v && com.indexOf(v) < 0) com.push(v); });
+  if (com.length) out.comments = com.join('\n');
+  g.conf.forEach(function(x) { out[x.col] = x.vals[x.pick]; });
+  var id = g.rows.map(function(p) { return psEsid(p.member_id); }).find(Boolean); if (id) out.member_id = id;
+  out.updated_at = new Date().toISOString();
+  return out;
+}
+async function openPersonDuplicates() {
+  if (!canWrite('persons')) { toast('Keine Schreibberechtigung für die Personendatenbank'); return; }
+  toast('Suche doppelte Personen…');
+  var groups;
+  try { groups = pdGroups(await loadAllPersonRows()); } catch (e) { alert('Personen konnten nicht vollständig geladen werden: ' + (e.message || e)); return; }
+  if (!groups.length) { toast('✅ Keine doppelten Personen gefunden'); return; }
+  _pd = { groups: groups, busy: false };
+  var old = document.getElementById('personDoublesModal'); if (old) old.remove();
+  var show = function(c, v) { return c === 'dob' || /_date$/.test(c) ? fmtDate(v) : /_url$/.test(c) ? 'Datei …' + String(v).slice(-14) : String(v).slice(0, 80); };
+  var extra = groups.reduce(function(n, g) { return n + g.rows.length - 1; }, 0);
+  var m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'personDoublesModal';
+  m.innerHTML = '<div class="modal" role="dialog" aria-label="Doppelte Personen" style="width:940px"><button class="modal-close" aria-label="Schließen" onclick="closePersonDoubles()">×</button>'
+    + '<h2 style="margin-bottom:6px">' + groups.length + (groups.length === 1 ? ' Person ist' : ' Personen sind') + ' mehrfach vorhanden</h2>'
+    + '<p style="font-size:13px;color:var(--text2);margin-bottom:12px">' + extra + (extra === 1 ? ' überzähliger Eintrag.' : ' überzählige Einträge.') + ' Pro Person bleibt der vollständigste Eintrag, fehlende Angaben werden aus den anderen ergänzt. Bei Unterschieden ist der neueste Wert vorausgewählt.</p>'
+    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="pdAll" onchange="togglePersonDoubles(this.checked)" /> Alle anhaken</label><div style="max-height:52vh;overflow:auto">'
+    + groups.map(function(g, i) {
+        var k = g.rows[0];
+        return '<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;flex-wrap:wrap"><input type="checkbox" class="pd-cb" data-i="' + i + '"' + (g.warn ? '' : ' checked') + ' onchange="updatePersonDoubles()" /><strong>' + esc(rpName(k)) + '</strong><span style="font-size:12px;color:var(--text2)">' + esc(g.rows.map(function(p) { return p.member_id; }).find(Boolean) || 'ohne ESID') + ' · ' + g.rows.length + ' Einträge</span>' + (g.warn ? '<span style="font-size:12px;color:var(--amber)">⚠ ' + g.warn + ', bitte prüfen</span>' : '') + '</label>'
+          + '<div style="font-size:12px;color:var(--text2);margin:6px 0 0 24px;line-height:1.6">' + g.rows.map(function(p, n) { return (n ? 'Wird gelöscht: ' : '<span style="color:var(--green)">Bleibt:</span> ') + esc(rpName(p)) + ', ' + (p.dob ? 'geb. ' + fmtDate(p.dob) : 'ohne Geburtsdatum') + ', ' + pdFilled(p) + ' Angaben' + (p.created_at ? ', angelegt ' + fmtDate(p.created_at) : ''); }).join('<br>') + '</div>'
+          + (g.conf.length ? '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0 24px">' + g.conf.map(function(x, n) { return '<label style="font-size:11px;color:var(--text2)">' + esc(PD_LABELS[x.col] || x.col) + '<br><select data-g="' + i + '" data-c="' + n + '" onchange="_pd.groups[+this.dataset.g].conf[+this.dataset.c].pick=+this.value" style="font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid var(--border2);background:var(--bg2);color:var(--text);max-width:260px">' + x.vals.map(function(v, z) { return '<option value="' + z + '">' + esc(show(x.col, v)) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div><p style="font-size:12px;color:var(--text2);margin-top:10px">Vor dem Löschen wird automatisch eine Sicherungsdatei heruntergeladen. Sie enthält persönliche Daten.</p>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closePersonDoubles()">Abbrechen</button><button class="btn primary" id="pdApply" onclick="mergePersonDoubles()"></button></div></div>';
+  document.body.appendChild(m); updatePersonDoubles();
+}
+function closePersonDoubles() { if (_pd && _pd.busy) return; var m = document.getElementById('personDoublesModal'); if (m) m.remove(); }
+function togglePersonDoubles(on) { document.querySelectorAll('.pd-cb').forEach(function(c) { c.checked = on; }); updatePersonDoubles(); }
+function updatePersonDoubles() {
+  var n = document.querySelectorAll('.pd-cb:checked').length, b = document.getElementById('pdApply');
+  b.disabled = !n; b.style.opacity = n ? '' : '.5'; b.textContent = n + (n === 1 ? ' Person' : ' Personen') + ' zusammenführen';
+  document.getElementById('pdAll').checked = n > 0 && n === _pd.groups.length;
+}
+async function mergePersonDoubles() {
+  if (_pd.busy) return;
+  var pick = Array.from(document.querySelectorAll('.pd-cb:checked')).map(function(c) { return _pd.groups[+c.dataset.i]; });
+  var del = pick.reduce(function(n, g) { return n + g.rows.length - 1; }, 0);
+  if (!pick.length || !confirm(pick.length + (pick.length === 1 ? ' Person' : ' Personen') + ' zusammenführen?\n\nDabei ' + (del === 1 ? 'wird 1 überzähliger Eintrag' : 'werden ' + del + ' überzählige Einträge') + ' endgültig gelöscht.')) return;
+  _pd.busy = true; var b = document.getElementById('pdApply'); b.disabled = true;
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pick.map(function(g) { return g.rows; }), null, 1)], { type: 'application/json' }));
+  a.download = 'Sicherung-doppelte-Personen-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json'; document.body.appendChild(a); a.click(); a.remove();
+  var ok = 0, gone = 0, errs = [];
+  for (var i = 0; i < pick.length; i++) {
+    b.textContent = (i + 1) + ' von ' + pick.length + ' …';
+    var g = pick[i], ids = g.rows.map(function(p) { return p.id; }), nm = rpName(g.rows[0]);
+    try {
+      // Seit dem Öffnen geändert? Dann nichts anfassen.
+      var f = await db.from('persons').select('*').in('id', ids); if (f.error) throw f.error;
+      if ((f.data || []).length !== ids.length || g.rows.some(function(p) { var n = f.data.find(function(x) { return x.id === p.id; }); return !n || (n.updated_at || '') !== (p.updated_at || ''); })) throw new Error('inzwischen geändert, bitte neu öffnen');
+      var u = await db.from('persons').update(pdMerged(g)).eq('id', ids[0]).select('id'); if (u.error) throw u.error;
+      if (!(u.data || []).length) throw new Error('nicht gespeichert');
+      var d = await db.from('persons').delete().in('id', ids.slice(1)).select('id'); if (d.error) throw d.error;
+      gone += (d.data || []).length;
+      if ((d.data || []).length !== ids.length - 1) throw new Error('nicht alle überzähligen Einträge gelöscht');
+      ok++;
+    } catch (e) { errs.push(nm + ': ' + (e.message || e)); }
+  }
+  _pd.busy = false; closePersonDoubles(); loadPersons();
+  toast('✅ ' + ok + (ok === 1 ? ' Person' : ' Personen') + ' zusammengeführt, ' + gone + ' gelöscht');
+  if (errs.length) alert('Nicht vollständig erledigt:\n' + errs.slice(0, 12).join('\n') + (errs.length > 12 ? '\n… und ' + (errs.length - 12) + ' weitere' : ''));
+}
+
+var _personsRun = 0;
 async function loadPersons() {
   // Populate country filter if empty
   var csel = document.getElementById('personCountryFilter');
@@ -15317,7 +15427,17 @@ async function loadPersons() {
   var country2=document.getElementById('personCountryFilter')&&document.getElementById('personCountryFilter').value||'';
   var q=db.from('persons').select('*').order(personSortField,{ascending:personSortDir==='asc'});
   if(role) q=q.eq('role',role); if(country2) q=q.eq('country',country2);
-  var r=await q; var rows=r.data||[];
+  var _run=++_personsRun, r={data:[]};
+  for(var _from=0;;_from+=1000){
+    var pg=await q.order('id').range(_from,_from+999);
+    if(_run!==_personsRun) return;   // inzwischen wurde weitergetippt
+    if(pg.error){toast('Fehler: '+pg.error.message);return;}
+    r.data=r.data.concat(pg.data||[]);
+    if((pg.data||[]).length<1000) break;
+    q=db.from('persons').select('*').order(personSortField,{ascending:personSortDir==='asc'});
+    if(role) q=q.eq('role',role); if(country2) q=q.eq('country',country2);
+  }
+  var rows=r.data;
   if(search) rows=rows.filter(function(p){return (p.lastname+' '+p.firstname+' '+(p.country||'')+' '+(p.member_id||'')).toLowerCase().includes(search);});
   var endFilter=document.getElementById('personEndorsementFilter')&&document.getElementById('personEndorsementFilter').value||'';
   if(endFilter){
@@ -15934,6 +16054,14 @@ async function savePerson() {
   var _dupMsg = await findDuplicateIdPerson('national_id', _uniqNat, id);
   if (!_dupMsg) _dupMsg = await findDuplicateIdPerson('wsf_spin', _uniqWsf, id);
   if (_dupMsg) { toast(_dupMsg); return; }
+  // Auch die ESID darf nur einmal vorkommen
+  var _esid = psEsid(document.getElementById('personMemberId') && document.getElementById('personMemberId').value);
+  if (_esid) {
+    try {
+      var _hit = (await findPersonsByEsid(_esid)).find(function(x) { return x.id !== id; });
+      if (_hit) { alert('Die ESID ' + _esid + ' gehört schon zu ' + rpName(_hit) + '.\n\nBitte den vorhandenen Eintrag bearbeiten oder unter „Doppelte Personen“ zusammenführen.'); return; }
+    } catch (e) { alert('Die ESID konnte nicht geprüft werden: ' + (e.message || e)); return; }
+  }
 
   var tempId=id||crypto.randomUUID();
   var photoUrl=personCurrentPhotoUrl; var passportUrl=personCurrentPassportUrl;
@@ -16148,7 +16276,16 @@ async function savePersonFromEntry() {
   var fn=document.getElementById('f_firstname')&&document.getElementById('f_firstname').value.trim();
   if(!ln||!fn){toast('Bitte zuerst Name eingeben');return;}
   var row={lastname:ln,firstname:fn,country:document.getElementById('f_country')&&document.getElementById('f_country').value||null,dob:document.getElementById('f_dob')&&document.getElementById('f_dob').value||null,gender:document.getElementById('f_gender')&&document.getElementById('f_gender').value||null,role:document.getElementById('f_role')&&document.getElementById('f_role').value||null,member_id:document.getElementById('f_member_id')&&document.getElementById('f_member_id').value.trim()||null,national_id:document.getElementById('f_national_id')&&document.getElementById('f_national_id').value.trim()||null,wsf_spin:document.getElementById('f_wsf_spin')&&document.getElementById('f_wsf_spin').value.trim()||null,verein:document.getElementById('f_verein')&&document.getElementById('f_verein').value.trim()||null,bundesland:document.getElementById('f_bundesland')&&document.getElementById('f_bundesland').value||null,passport_id:document.getElementById('f_passport_id')&&document.getElementById('f_passport_id').value.trim()||null,email:document.getElementById('f_email')&&document.getElementById('f_email').value.trim()||null,mobile:document.getElementById('f_mobile')&&document.getElementById('f_mobile').value.trim()||null,emergency_name:document.getElementById('f_emergency_name')&&document.getElementById('f_emergency_name').value.trim()||null,emergency_phone:document.getElementById('f_emergency_phone')&&document.getElementById('f_emergency_phone').value.trim()||null,emergency_email:document.getElementById('f_emergency_email')&&document.getElementById('f_emergency_email').value.trim()||null,medical_allergies:document.getElementById('f_medical_allergies')&&document.getElementById('f_medical_allergies').value.trim()||null,medical_medications:document.getElementById('f_medical_medications')&&document.getElementById('f_medical_medications').value.trim()||null,medical_notes:document.getElementById('f_medical_notes')&&document.getElementById('f_medical_notes').value.trim()||null,updated_at:new Date().toISOString()};
-  var ex=await db.from('persons').select('id').eq('lastname',ln).eq('firstname',fn).limit(1);
+  var ex={data:[]};
+  try {
+    ex.data = await findPersonsByEsid(row.member_id);
+    if (!ex.data.length) {
+      var nr = await db.from('persons').select('id,dob,member_id').eq('lastname',ln).eq('firstname',fn);
+      if (nr.error) throw nr.error;
+      ex.data = (nr.data||[]).filter(function(x) { return !(row.member_id && psEsid(x.member_id)) && !(row.dob && x.dob && row.dob !== x.dob); });
+    }
+  } catch (e) { alert('Die Personendatenbank konnte nicht geprüft werden: ' + (e.message || e)); return; }
+  if (ex.data.length) Object.keys(row).forEach(function(k) { if (row[k] === null) delete row[k]; });   // leere Felder löschen nichts
   var r=(ex.data&&ex.data.length)?await db.from('persons').update(row).eq('id',ex.data[0].id):await db.from('persons').insert(row);
   if(r.error){toast('Fehler: '+r.error.message);return;}
   toast('Person '+(ex.data&&ex.data.length?'aktualisiert':'gespeichert'));
@@ -18704,33 +18841,23 @@ async function runPersonImport(input) {
 
   // Load ALL existing persons once for fast duplicate detection
   toast('Prüfe auf Duplikate…');
-  var allPersonsR = await db.from('persons').select('id,lastname,firstname,member_id');
-  var allPersons = allPersonsR.data || [];
-  var byMemberId = {};
-  var byName = {};
-  allPersons.forEach(function(p) {
-    if (p.member_id) byMemberId[p.member_id] = p;
-    byName[(p.lastname+'|'+p.firstname).toLowerCase()] = p;
-  });
-
-  // Find duplicates in memory (no extra DB queries)
-  var toProcess = [];
-  for (var i = 0; i < importObjs.length; i++) {
-    var item = importObjs[i];
-    var existingRec = null;
-    if (item.obj.member_id && byMemberId[item.obj.member_id]) {
-      // Load full record for merge view
-      var ex = await db.from('persons').select('*').eq('id', byMemberId[item.obj.member_id].id).single();
-      existingRec = ex.data;
-    } else if (!item.obj.member_id) {
-      var nameKey = (item.obj.lastname+'|'+item.obj.firstname).toLowerCase();
-      if (byName[nameKey]) {
-        var ex2 = await db.from('persons').select('*').eq('id', byName[nameKey].id).single();
-        existingRec = ex2.data;
-      }
-    }
-    toProcess.push({ row: item.row, obj: item.obj, existing: existingRec });
+  var byMemberId = {}, byName = {};
+  function remember(p) {
+    if (psEsid(p.member_id)) byMemberId[psEsid(p.member_id)] = p;
+    var k = psName(p);
+    // Eintrag ohne ESID bevorzugen: nur der kommt für einen Namensvergleich mit ESID in Frage
+    if (!byName[k] || !psEsid(p.member_id)) byName[k] = p;
   }
+  try { (await loadAllPersonRows()).forEach(remember); }
+  catch (e) { input.value = ''; alert('Import abgebrochen, die Personendatenbank konnte nicht vollständig geladen werden: ' + (e.message || e)); return; }
+  function findExisting(obj) {
+    var id = psEsid(obj.member_id);
+    if (id && byMemberId[id]) return byMemberId[id];
+    var n = byName[psName(obj)];
+    if (!n || (id && psEsid(n.member_id)) || (obj.dob && n.dob && obj.dob !== n.dob)) return null;
+    return n;
+  }
+  var toProcess = importObjs;
 
   input.value = '';
 
@@ -18740,6 +18867,8 @@ async function runPersonImport(input) {
   for (var i = 0; i < toProcess.length; i++) {
     var item = toProcess[i];
     item.obj.updated_at = new Date().toISOString();
+    if (item.obj.member_id) item.obj.member_id = psEsid(item.obj.member_id);
+    item.existing = findExisting(item.obj);
 
     if (item.existing) {
       // Ask user what to do
@@ -18748,11 +18877,11 @@ async function runPersonImport(input) {
       var saveObj = action === 'merge' ? mergePersonObjs(item.existing, item.obj) : item.obj;
       var r = await db.from('persons').update(saveObj).eq('id', item.existing.id);
       if (r.error) errors.push('Zeile '+item.row+': '+r.error.message);
-      else updated++;
+      else { updated++; remember(Object.assign({}, item.existing, saveObj)); }
     } else {
-      var r = await db.from('persons').insert(item.obj);
+      var r = await db.from('persons').insert(item.obj).select('*');
       if (r.error) errors.push('Zeile '+item.row+': '+r.error.message);
-      else inserted++;
+      else { inserted++; if (r.data && r.data[0]) remember(r.data[0]); }
     }
   }
 
@@ -21005,8 +21134,12 @@ async function syncEntryWithPersons() {
   toast('Suche in Personendatenbank…');
 
   // Find person by member_id
-  var r = await db.from('persons').select('*').eq('member_id', memberId).maybeSingle();
-  if (r.error || !r.data) {
+  var found;
+  try { found = await findPersonsByEsid(memberId); }
+  catch (e) { alert('Die Personendatenbank konnte nicht geprüft werden: ' + (e.message || e)); return; }
+  if (found.length > 1) toast('⚠️ Diese ESID steht ' + found.length + '× in der Personendatenbank. Bitte dort unter „Doppelte Personen“ zusammenführen.');
+  var r = { data: found[0] || null };
+  if (!r.data) {
     // Not found - offer to create in persons DB
     var create = confirm('Person mit Member ID "' + memberId + '" nicht in der Personendatenbank gefunden.\n\nJetzt aus dem Formular in die Personendatenbank schreiben?');
     if (create) await writeEntryToPersonsDb(memberId);
@@ -21315,7 +21448,24 @@ async function applyEntrySync() {
   toast('✅ Sync abgeschlossen – Daten wurden übernommen');
 }
 
+// Personen mit dieser ESID, vollständigster Eintrag zuerst. Wirft bei Fehlern.
+async function findPersonsByEsid(esid) {
+  var id = psEsid(esid); if (!id) return [];
+  var r = await db.from('persons').select('*').ilike('member_id', '%' + id.replace(/[%_]/g, '') + '%').limit(50);
+  if (r.error) throw r.error;
+  return (r.data || []).filter(function(x) { return psEsid(x.member_id) === id; }).sort(function(a, b) { return pdFilled(b) - pdFilled(a); });
+}
+var _writingPerson = false;
 async function writeEntryToPersonsDb(memberId) {
+  if (_writingPerson) return;   // Doppelklick
+  _writingPerson = true;
+  try {
+    if ((await findPersonsByEsid(memberId)).length) { toast('Diese ESID steht schon in der Personendatenbank'); return; }
+    await writeEntryToPersonsDbNow(memberId);
+  } catch (e) { alert('Fehler: ' + (e.message || e)); }
+  finally { _writingPerson = false; }
+}
+async function writeEntryToPersonsDbNow(memberId) {
   var obj = {
     lastname: document.getElementById('f_lastname')?.value.trim()||null,
     firstname: document.getElementById('f_firstname')?.value.trim()||null,
