@@ -2556,6 +2556,11 @@ function onSameTravelToggle() {
 // Baut eine vollständige, lesbare Zusammenfassung aller ausgefüllten Felder als Klartext
 // (mit Zeilenumbrüchen) für die Bestätigungsmail. Leere/nicht zutreffende Felder werden
 // übersprungen, damit die Mail nicht überladen wirkt.
+// Steuert in der E-Mail-Vorlage den Block {{^no_payment}} … {{/no_payment}}: Zahlungsinformationen
+// nur, wenn Package plus Confirmation Letter etwas kosten.
+function mailAmount(row) {
+  return (parseFloat(row.package_price) || 0) + (row.visa === 'Ja' ? parseFloat(row.confirmation_letter_price) || 0 : 0);
+}
 function buildRegistrationSummaryText(row, roomTypeLabel, travelRelevant) {
   var lines = [];
   function add(label, value) { if (value !== null && value !== undefined && value !== '') lines.push(label + ': ' + value); }
@@ -3082,6 +3087,7 @@ async function submitGroupRegistration() {
         rows.forEach(function(x) { if (x.id) passNames[x.id] = ((x.firstname || '') + ' ' + (x.lastname || '')).trim(); });
         var passParams = await passMailParams(sharedEditToken, passNames);
         await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+          no_payment: rows.every(function(x) { return mailAmount(x) <= 0; }),
           has_pass: passParams.has_pass, passes: passParams.passes, pass_device_limit: passParams.pass_device_limit,
           withdrawal_policy: withdrawalPolicyText,
           to_email: leaderEmail,

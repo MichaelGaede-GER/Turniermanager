@@ -1564,6 +1564,11 @@ async function linkCompanion(playerId, token, comp) {
   }
   return false;
 }
+// Steuert in der E-Mail-Vorlage den Block {{^no_payment}} … {{/no_payment}}: Zahlungsinformationen
+// nur, wenn Package plus Confirmation Letter etwas kosten.
+function mailAmount(row) {
+  return (parseFloat(row.package_price) || 0) + (row.visa === 'Ja' ? parseFloat(row.confirmation_letter_price) || 0 : 0);
+}
 async function sendCompanionMail(row) {
   if (!window.emailjs || !row.email) return false;
   try {
@@ -1571,6 +1576,7 @@ async function sendCompanionMail(row) {
     var names = {}; names[row.id] = (row.firstname + ' ' + row.lastname).trim();
     var pp = await passMailParams(row.edit_token, names), rl = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
     await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+      no_payment: mailAmount(row) <= 0,
       has_pass: pp.has_pass, passes: pp.passes, pass_device_limit: pp.pass_device_limit, withdrawal_policy: withdrawalPolicyText,
       to_email: row.email, to_name: names[row.id], event_name: registeredEventName || 'the tournament', esid: row.member_id || 'requested',
       registration_summary: buildRegistrationSummaryText(row, rl[row.room_type] || row.room_type, !!row.ams_bus),
@@ -2686,6 +2692,7 @@ async function submitRegistration() {
       if (r.data && r.data.id) passNames[r.data.id] = (v('r_firstname') + ' ' + v('r_lastname')).trim();
       var passParams = await passMailParams(tokenForLink, passNames);
       await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+        no_payment: mailAmount(row) <= 0,
         has_pass: passParams.has_pass, passes: passParams.passes, pass_device_limit: passParams.pass_device_limit,
         withdrawal_policy: withdrawalPolicyText,
         to_email: v('r_email'),

@@ -7185,6 +7185,7 @@ async function sendParticipantConfirmation(id, opts) {
     catch (e) { console.warn('Pass-Link', e); passWhy = e.message || String(e); }
     var hasPass = !!(passInfo && !passInfo.blocked);
     await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, ADMIN_EMAILJS_TEMPLATE_ID, {
+      no_payment: !payOwes(p),   // Vorlage: {{^no_payment}} Zahlungsinformationen {{/no_payment}}
       has_pass: hasPass,
       passes: hasPass ? [{ name: ((p.firstname || '') + ' ' + (p.lastname || '')).trim(), url: passUrlOf(passInfo) }] : [],
       pass_device_limit: hasPass ? String(passInfo.limit) : '',
