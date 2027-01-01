@@ -11308,7 +11308,7 @@ function cardLinkCellHtml(p) {
   var btn = function(l, fn, prim) { return '<button class="btn' + (prim ? ' primary' : '') + '" style="font-size:11px;padding:3px 8px;margin-top:4px" data-id="' + esc(p.id) + '" onclick="' + fn + '(this.dataset.id)">' + l + '</button>'; };
   var line = function(c, a, b) { return '<div style="font-size:12px;color:' + c + '">' + a + '</div>' + (b ? '<div style="font-size:11px;color:var(--text2)">' + b + '</div>' : ''); };
   if (st === 'paid') return line('var(--green)', 'Per Kreditkarte bezahlt', fmtDate(i.paid_at));
-  if (st === 'done') return line('var(--text2)', 'Nichts mehr offen', 'Link in Revolut deaktivieren');
+  if (st === 'done') return line('var(--text2)', 'Nichts mehr offen', i.shared ? '' : 'Link in Revolut deaktivieren');
   if (st === 'stale') return '<div style="min-width:170px">' + line('var(--red)', 'Link passt nicht mehr', 'Link gilt für ' + fmt(i.open) + ', offen ' + fmt(payRest(p))) + btn('Neuer Link', 'openCardLink', true) + '</div>';
   if (st === 'sent' || st === 'saved') return '<div style="min-width:170px">' + line(st === 'sent' ? 'var(--blue)' : 'var(--amber)', 'Link über ' + fmt(i.amount) + (st === 'sent' ? ' gesendet' : ' gespeichert, nicht gesendet'), i.sent_at ? fmtDate(i.sent_at) : '')
     + btn('Zahlung buchen', 'bookCardLink', st === 'sent') + ' ' + btn(st === 'sent' ? 'Erneut senden' : 'Senden', 'openCardLink', st === 'saved') + '</div>';
@@ -11336,12 +11336,15 @@ async function openCardLink(id) {
   var p = r.data;
   if (payRest(p) <= 0.005) { toast('Bei dieser Person ist nichts offen'); loadPayments(); return; }
   var cfg = Object.assign({}, CARD_LINK_DEFAULT), key = 'card_link_' + (p.event_id || currentEventId || 'default'), evName = currentEventName || '';
-  var cr = await db.from('app_settings').select('key,value').eq('key', key);
-  (cr.data || []).forEach(function(x) { try { Object.assign(cfg, JSON.parse(x.value)); } catch (e) {} });
+  var cr = await db.from('app_settings').select('key,value').in('key', ['card_link_templates', key]);
+  if (cr.error) { toast('Einstellungen konnten nicht geladen werden: ' + cr.error.message); return; }
+  ['card_link_templates', key].forEach(function(k) { (cr.data || []).forEach(function(x) { if (x.key === k) { try { Object.assign(cfg, JSON.parse(x.value)); } catch (e) {} } }); });
+  cfg.links = Object.assign({}, cfg.links);
   if (p.event_id) { var er = await db.from('events').select('name').eq('id', p.event_id).single(); if (er.data && er.data.name) evName = er.data.name; }
   await _loadFederationRules();
   var i = p.payment_link_info || {}, st = cardLinkState(p), reuse = st === 'sent' || st === 'saved';
-  _cardLink = { p: p, cfg: cfg, cfgKey: key, cfgOrig: JSON.stringify(cfg), evName: evName, state: st, open: payRest(p), fee: reuse && payNum(i.fee) > 0, lang: p.country === 'GER' || p.country === 'AUT' ? 'de' : 'en', url: reuse ? p.payment_link : '', edited: false, busy: false };
+  _cardLink = { p: p, cfg: cfg, cfgKey: key, cfgOrig: JSON.stringify(cfg), evName: evName, state: st, open: payRest(p), fee: reuse && payNum(i.fee) > 0, lang: p.country === 'GER' || p.country === 'AUT' ? 'de' : 'en', url: reuse ? p.payment_link : '', remember: false, edited: false, busy: false };
+  if (_cardLink.url) _cardLink.remember = _cardLink.url === cardStoredLink(); else cardUseStored();
   renderCardLink();
 }
 function closeCardLink() { if (_cardLink && _cardLink.busy) return; var m = document.getElementById('cardLinkModal'); if (m) m.remove(); _cardLink = null; }
@@ -11349,24 +11352,56 @@ function cardLinkCalc() {
   var c = _cardLink, fee = c.fee ? cardFeeFor(c.open, c.cfg.pct, c.cfg.fix) : 0;
   return { fee: fee, amount: payNum(c.open + fee) };
 }
-function cardLinkMail() {
-  var c = _cardLink, p = c.p, k = cardLinkCalc(), de = c.lang === 'de', url = c.url || (de ? '[Zahlungslink]' : '[payment link]');
-  var m = function(v) { return de ? fmt(v) : 'EUR ' + payNum(v).toFixed(2); };
-  var rec = payNum(p.amount_received), L = [];
-  L.push(de ? 'Hallo ' + p.firstname + ',' : 'Hello ' + p.firstname + ',', '');
-  L.push(de ? 'für Ihre Anmeldung (' + c.evName + ') ist noch ein Betrag offen. Sie können ihn per Kreditkarte bezahlen.' : 'there is still an outstanding balance for your entry (' + c.evName + '). You can pay it by credit card.', '');
-  L.push((de ? 'Gesamtbetrag' : 'Total') + (p.package ? ' (Package ' + p.package + ')' : '') + ': ' + m(payTotal(p)));
-  if (rec > 0) L.push((de ? 'Bereits bezahlt: ' : 'Already paid: ') + m(rec));
-  if (k.fee > 0) L.push((de ? 'Kartengebühr: ' : 'Card fee: ') + m(k.fee));
-  L.push((de ? 'Zu zahlen: ' : 'Amount due: ') + m(k.amount), '');
-  L.push(de ? 'Jetzt ' + m(k.amount) + ' per Kreditkarte bezahlen:' : 'Pay ' + m(k.amount) + ' by credit card now:', url, '');
-  L.push(de ? 'Der Link führt auf die Bezahlseite von Revolut.' : 'The link opens the Revolut payment page.', '');
-  L.push(de ? (k.fee > 0 ? 'Per Banküberweisung zahlen Sie ' + m(c.open) + ' ohne Kartengebühr.' : 'Sie können den Betrag auch überweisen.')
-            : (k.fee > 0 ? 'By bank transfer you pay ' + m(c.open) + ' without a card fee.' : 'You can also pay by bank transfer.'));
-  var hint = (de ? c.cfg.hintDe : c.cfg.hintEn) || ''; if (hint) L.push(hint);
-  L.push('', de ? 'Viele Grüße' : 'Kind regards', 'MG Sports & Eventmanagement');
-  return { subject: (c.evName ? c.evName + ': ' : '') + (de ? 'Ihre Zahlung per Kreditkarte' : 'your payment by credit card'), body: L.join('\n') };
+// Für alle mit demselben Betrag gemerkter Link (in Revolut mehrfach nutzbar angelegt)
+function cardStoredLink() { return (_cardLink.cfg.links || {})[cardLinkCalc().amount.toFixed(2)] || ''; }
+function cardUseStored() { _cardLink.url = cardStoredLink(); _cardLink.remember = !!_cardLink.url; }
+function cardDescText() {
+  var c = _cardLink, p = c.p;
+  return c.remember ? [c.evName, cardLinkCalc().amount.toFixed(2) + ' EUR'].filter(Boolean).join(', ') : [p.lastname + ' ' + p.firstname, p.package, p.member_id].filter(Boolean).join(', ');
 }
+var CARD_TPL_DEFAULT = {
+  de: { subject: '{event}: Ihre Zahlung per Kreditkarte', body: 'Hallo {firstname},\n\nfür Ihre Anmeldung ({event}) ist noch ein Betrag offen. Sie können ihn per Kreditkarte bezahlen.\n\n{amounts}\n\nJetzt {amount} per Kreditkarte bezahlen:\n{link}\n\nDer Link führt auf die Bezahlseite von Revolut.\n\n{transfer}\n\nViele Grüße\nMG Sports & Eventmanagement' },
+  en: { subject: '{event}: your payment by credit card', body: 'Hello {firstname},\n\nthere is still an outstanding balance for your entry ({event}). You can pay it by credit card.\n\n{amounts}\n\nPay {amount} by credit card now:\n{link}\n\nThe link opens the Revolut payment page.\n\n{transfer}\n\nKind regards\nMG Sports & Eventmanagement' }
+};
+function cardTpl(lang) { return (_cardLink.cfg.tpl || {})[lang] || CARD_TPL_DEFAULT[lang]; }
+function cardLinkMail() {
+  var c = _cardLink, p = c.p, k = cardLinkCalc(), de = c.lang === 'de', tpl = cardTpl(c.lang);
+  var m = function(v) { return de ? fmt(v) : 'EUR ' + payNum(v).toFixed(2); };
+  var rec = payNum(p.amount_received), A = [];
+  A.push((de ? 'Gesamtbetrag' : 'Total') + (p.package ? ' (Package ' + p.package + ')' : '') + ': ' + m(payTotal(p)));
+  if (rec > 0) A.push((de ? 'Bereits bezahlt: ' : 'Already paid: ') + m(rec));
+  if (k.fee > 0) A.push((de ? 'Kartengebühr: ' : 'Card fee: ') + m(k.fee));
+  A.push((de ? 'Zu zahlen: ' : 'Amount due: ') + m(k.amount));
+  var T = [de ? (k.fee > 0 ? 'Per Banküberweisung zahlen Sie ' + m(c.open) + ' ohne Kartengebühr.' : 'Sie können den Betrag auch überweisen.')
+              : (k.fee > 0 ? 'By bank transfer you pay ' + m(c.open) + ' without a card fee.' : 'You can also pay by bank transfer.')];
+  var hint = (de ? c.cfg.hintDe : c.cfg.hintEn) || ''; if (hint) T.push(hint);
+  var val = { firstname: p.firstname || '', lastname: p.lastname || '', event: c.evName || (de ? 'Turnier' : 'Tournament'), amounts: A.join('\n'), amount: m(k.amount), link: c.url || (de ? '[Zahlungslink]' : '[payment link]'), transfer: T.join('\n') };
+  var fill = function(t) { return String(t).replace(/\{(firstname|lastname|event|amounts|amount|link|transfer)\}/g, function(_, x) { return val[x]; }); };
+  return { subject: fill(tpl.subject), body: fill(tpl.body) };
+}
+async function cardSaveCfg() {
+  var c = _cardLink, own = Object.assign({}, c.cfg); delete own.tpl;
+  var r = await db.from('app_settings').upsert({ key: c.cfgKey, value: JSON.stringify(own) }, { onConflict: 'key' });
+  if (!r.error) c.cfgOrig = JSON.stringify(c.cfg);
+  return r.error;
+}
+async function saveCardTpl(reset) {
+  var c = _cardLink, lang = c.lang, sub = document.getElementById('cardTplSubject').value.trim(), body = document.getElementById('cardTplBody').value.trim();
+  if (reset) { if (!confirm('Den Standardtext wiederherstellen?')) return; }
+  else {
+    var miss = ['{link}', '{amount}'].filter(function(x) { return body.indexOf(x) < 0; });
+    if (!sub || miss.length) { toast('⚠️ ' + (!sub ? 'Der Betreff fehlt' : 'In der Vorlage fehlt: ' + miss.join(' und '))); return; }
+    if (c.fee && body.indexOf('{transfer}') < 0 || body.indexOf('{transfer}') < 0 && !confirm('Ohne {transfer} fehlt in der E-Mail der Hinweis auf die kostenlose Überweisung. Bei Zahlungen mit Kartengebühr ist er nötig. Trotzdem speichern?')) { if (c.fee) toast('⚠️ Bei Kartengebühr muss {transfer} in der Vorlage stehen'); return; }
+  }
+  if (!cardMayReset()) return;
+  var tpl = Object.assign({}, c.cfg.tpl); if (reset) delete tpl[lang]; else tpl[lang] = { subject: sub, body: body };
+  var r = await db.from('app_settings').upsert({ key: 'card_link_templates', value: JSON.stringify({ tpl: tpl }) }, { onConflict: 'key' });
+  if (r.error) { alert('Vorlage konnte nicht gespeichert werden: ' + r.error.message); return; }
+  if (_cardLink !== c) return;
+  var changed = JSON.stringify(c.cfg) !== c.cfgOrig; c.cfg.tpl = tpl; if (!changed) c.cfgOrig = JSON.stringify(c.cfg);
+  renderCardLink(); toast(reset ? '✅ Standardtext wiederhergestellt' : '✅ Vorlage gespeichert, gilt ab jetzt für alle');
+}
+function setCardRemember(on) { _cardLink.remember = on; document.getElementById('clText').value = cardDescText(); updateCardButtons(); }
 function cardLinkUrlOk(u) { return /^https:\/\/[^\s\/]+\.[^\s]+$/i.test(u || ''); }
 
 function renderCardLink() {
@@ -11379,12 +11414,15 @@ function renderCardLink() {
   var payer = function(f, t, sub) { return '<button class="btn' + (c.fee === f ? ' primary' : '') + '" aria-pressed="' + (c.fee === f) + '" onclick="setCardPayer(' + f + ')" style="flex:1 1 180px;text-align:left;display:block;padding:8px 12px"><strong>' + t + '</strong><br><span style="font-size:11px">' + sub + '</span></button>'; };
   var left = !ready
     ? '<div style="' + box + ';border-color:var(--amber)">' + h('Einmalige Vorbereitung nötig') + '<p style="font-size:13px;margin-bottom:8px">In der Datenbank fehlt noch eine Spalte. Diesen Text einmal in Supabase unter „SQL Editor“ einfügen und ausführen, dann hier neu öffnen.</p><textarea id="clSql" readonly rows="5" style="' + inp + ';font-family:monospace;font-size:11px">' + esc(CARD_LINK_SQL) + '</textarea><button class="btn primary" style="margin-top:8px" onclick="copyCardLink(\'clSql\',this)">Kopieren</button></div>'
-    : (c.state === 'stale' ? '<div style="' + box + ';border-color:var(--red);font-size:13px">Der alte Link gilt für ' + fmt(p.payment_link_info.open) + ', offen sind jetzt ' + fmt(c.open) + '. Bitte einen neuen Link anlegen und den alten in Revolut deaktivieren.</div>' : '')
+    : (c.state === 'stale' ? '<div style="' + box + ';border-color:var(--red);font-size:13px">Der alte Link gilt für ' + fmt(p.payment_link_info.open) + ', offen sind jetzt ' + fmt(c.open) + '. ' + (p.payment_link_info.shared ? 'Bitte den passenden Link senden.' : 'Bitte einen neuen Link anlegen und den alten in Revolut deaktivieren.') + '</div>' : '')
     + '<div style="' + box + '">' + h('1. Wer zahlt?') + '<div style="display:flex;flex-wrap:wrap;gap:8px">' + payer(false, 'Privatperson, Karte aus der EU', 'ohne Aufschlag') + payer(true, 'Firmenkarte oder Karte von außerhalb der EU', 'mit Kartengebühr') + '</div>'
       + (c.fee ? '<div style="font-size:12px;color:var(--text2);margin-top:8px">' + fmt(c.open) + ' plus ' + fmt(k.fee) + ' Kartengebühr. Nach Abzug durch Revolut bleiben dir ' + fmt(c.open) + '.</div>' : '<div style="font-size:12px;color:var(--text2);margin-top:8px">Im Zweifel diese Auswahl lassen: Bei Privatpersonen aus der EU ist ein Aufschlag nicht erlaubt.</div>') + '</div>'
     + '<div style="' + box + '">' + h('2. In Revolut anlegen') + '<div style="font-size:12px;color:var(--text2)">Revolut-App: Pro → New Sale → Payment link. Nicht „Geld anfordern“ im Privatkonto.</div>'
-      + copy('clAmount', k.amount.toFixed(2), 'Betrag') + copy('clText', [p.lastname + ' ' + p.firstname, p.package, p.member_id].filter(Boolean).join(', '), 'Beschreibung') + '</div>'
-    + '<div style="' + box + '">' + h('3. Link von Revolut einfügen') + '<input id="clUrl" type="url" placeholder="https://…" aria-label="Zahlungslink" value="' + esc(c.url) + '" oninput="setCardUrl(this.value)" style="' + inp + '" /><div id="clUrlHint" style="font-size:12px;margin-top:6px"></div></div>'
+      + copy('clAmount', k.amount.toFixed(2), 'Betrag') + copy('clText', cardDescText(), 'Beschreibung') + '</div>'
+    + '<div style="' + box + '">' + h('3. Link von Revolut einfügen') + '<input id="clUrl" type="url" placeholder="https://…" aria-label="Zahlungslink" value="' + esc(c.url) + '" oninput="setCardUrl(this.value)" style="' + inp + '" /><div id="clUrlHint" style="font-size:12px;margin-top:6px"></div>'
+      + '<label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="clRemember" ' + (c.remember ? 'checked ' : '') + 'onchange="setCardRemember(this.checked)" style="margin-top:2px;flex-shrink:0" /><span>Link für alle mit ' + fmt(k.amount) + ' merken<br><span style="font-size:11px;color:var(--text2)">Den Link dafür in Revolut als mehrfach nutzbar anlegen, ohne Namen in der Beschreibung.</span></span></label></div>'
+    + '<details id="cardTplBox" style="' + box + '"><summary style="cursor:pointer;font-size:13px">Textvorlage bearbeiten (' + (c.lang === 'de' ? 'Deutsch' : 'English') + ', gilt für alle)</summary><input id="cardTplSubject" aria-label="Betreff der Vorlage" value="' + esc(cardTpl(c.lang).subject) + '" style="' + inp + ';margin:10px 0 8px" /><textarea id="cardTplBody" aria-label="Text der Vorlage" rows="14" style="' + inp + ';line-height:1.5">' + esc(cardTpl(c.lang).body) + '</textarea>'
+      + '<div style="font-size:11px;color:var(--text2);margin:6px 0 8px">Wird automatisch ersetzt: {firstname}, {lastname}, {event}, {amounts} = Aufstellung, {amount} = zu zahlender Betrag, {link} = Zahlungslink, {transfer} = Hinweis zur Überweisung</div><button class="btn primary" onclick="saveCardTpl(false)">Vorlage speichern</button> ' + ((c.cfg.tpl || {})[c.lang] ? '<button class="btn" onclick="saveCardTpl(true)">Standardtext</button>' : '') + '</details>'
     + '<details style="' + box + '"><summary style="cursor:pointer;font-size:13px">Gebühr und Überweisungshinweis (gilt für dieses Turnier)</summary><div style="display:flex;gap:8px;margin-top:10px"><label style="font-size:11px;flex:1">Gebühr in %<input type="number" step="0.1" min="0" max="10" value="' + c.cfg.pct + '" onchange="setCardCfg(\'pct\',this.value)" style="' + inp + '" /></label><label style="font-size:11px;flex:1">plus fest (€)<input type="number" step="0.01" min="0" max="5" value="' + c.cfg.fix + '" onchange="setCardCfg(\'fix\',this.value)" style="' + inp + '" /></label></div>'
       + '<label style="font-size:11px;display:block;margin-top:8px">Hinweis Überweisung, Deutsch<textarea rows="2" onchange="setCardCfg(\'hintDe\',this.value)" style="' + inp + '">' + esc(c.cfg.hintDe) + '</textarea></label><label style="font-size:11px;display:block;margin-top:8px">Hinweis Überweisung, Englisch<textarea rows="2" onchange="setCardCfg(\'hintEn\',this.value)" style="' + inp + '">' + esc(c.cfg.hintEn) + '</textarea></label></details>';
   var m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'cardLinkModal';
@@ -11406,6 +11444,7 @@ function updateCardButtons() {
   var t = ['Senden geht erst, wenn ein Link eingetragen ist.', 'var(--text2)'];
   if (c.url && !cardLinkUrlOk(c.url)) t = ['Das ist kein vollständiger Link (https://…).', 'var(--red)'];
   else if (c.url && !/^https:\/\/([^\/]+\.)?revolut\.(com|me)(\/|$)/i.test(c.url)) t = ['Der Link führt nicht zu revolut.com. Bitte prüfen, ob es der richtige ist.', 'var(--amber)'];
+  else if (c.url && c.url === cardStoredLink()) t = ['Gemerkter Link für ' + fmt(cardLinkCalc().amount) + '.', 'var(--green)'];
   else if (c.url) t = ['Wird für ' + fmt(cardLinkCalc().amount) + ' gespeichert. Bitte prüfen, dass der Link in Revolut genau diesen Betrag hat.', 'var(--green)'];
   hint.textContent = t[0]; hint.style.color = t[1];
 }
@@ -11413,13 +11452,13 @@ function cardMayReset() { return !_cardLink.edited || confirm('Deine Änderungen
 function setCardPayer(f) {
   if (_cardLink.fee === f || _cardLink.busy || !cardMayReset()) return;
   // Anderer Betrag = anderer Link
-  _cardLink.fee = f; _cardLink.url = ''; renderCardLink();
+  _cardLink.fee = f; cardUseStored(); renderCardLink();
 }
 function setCardLang(l) { if (_cardLink.lang === l || _cardLink.busy || !cardMayReset()) return; _cardLink.lang = l; renderCardLink(); }
 function setCardCfg(k, v) {
   var c = _cardLink, before = cardLinkCalc().amount;
   c.cfg[k] = k === 'pct' ? Math.min(10, Math.max(0, parseFloat(v) || 0)) : k === 'fix' ? Math.min(5, Math.max(0, parseFloat(v) || 0)) : String(v).trim();
-  if (cardLinkCalc().amount !== before) c.url = '';
+  if (cardLinkCalc().amount !== before) cardUseStored();
   if (cardMayReset()) renderCardLink();
   else { document.getElementById('clAmount').value = cardLinkCalc().amount.toFixed(2); document.getElementById('clUrl').value = c.url; updateCardButtons(); }
 }
@@ -11451,13 +11490,15 @@ async function saveCardLink(send) {
     if (fr.error || !fr.data) return fail('Teilnehmer konnte nicht geladen werden.');
     if (Math.abs(payRest(fr.data) - c.open) > 0.009) return fail('Der offene Betrag hat sich inzwischen geändert (jetzt ' + fmt(payRest(fr.data)) + '). Bitte das Fenster neu öffnen.');
     var oldInfo = fr.data.payment_link_info || {}, same = fr.data.payment_link === c.url && !oldInfo.paid_at;
-    var info = { open: c.open, fee: k.fee, amount: k.amount, payer: c.fee ? 'fee' : 'eu_private', saved_at: new Date().toISOString() };
+    var info = { open: c.open, fee: k.fee, amount: k.amount, payer: c.fee ? 'fee' : 'eu_private', shared: !!c.remember, saved_at: new Date().toISOString() };
     if (same && oldInfo.sent_at) { info.sent_at = oldInfo.sent_at; info.sent_to = oldInfo.sent_to; }
     var u = await db.from('participants').update({ payment_link: c.url, payment_link_info: info }).eq('id', c.p.id).select('id');
     if (u.error || !(u.data || []).length) return fail('Link konnte nicht gespeichert werden: ' + (u.error ? u.error.message : 'keine Berechtigung'));
+    var lk = k.amount.toFixed(2);
+    if (c.remember) c.cfg.links[lk] = c.url; else if (c.cfg.links[lk] === c.url) delete c.cfg.links[lk];
     if (JSON.stringify(c.cfg) !== c.cfgOrig) {
-      var sr = await db.from('app_settings').upsert({ key: c.cfgKey, value: JSON.stringify(c.cfg) }, { onConflict: 'key' });
-      if (sr.error) console.warn('Einstellungen Zahlungslink', sr.error.message);
+      var sErr = await cardSaveCfg();
+      if (sErr) toast('⚠️ Link für diesen Betrag konnte nicht gemerkt werden: ' + sErr.message);
     }
     if (send) {
       try {
