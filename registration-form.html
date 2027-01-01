@@ -1372,9 +1372,9 @@ function populateCompanionSelects() {
 // Adult Pass → Erwachsenen-Packages, Supporter → eigene Supporter-Packages, falls vorhanden
 function companionPackages() {
   var has = function(p, w) { return (p.category || '').toLowerCase().indexOf(w) !== -1; };
-  var adult = packagesData.filter(function(p) { return has(p, 'adult') && p.code !== 'T'; });
+  var adult = packagesData.filter(function(p) { return has(p, 'adult') && p.code !== 'T' && pkgBookable(p); });
   if (v('c_pass') !== 'Supporter') return adult;
-  var sup = packagesData.filter(function(p) { return has(p, 'supporter') && p.code !== 'T'; });
+  var sup = packagesData.filter(function(p) { return has(p, 'supporter') && p.code !== 'T' && pkgBookable(p); });
   return sup.length ? sup : adult;
 }
 function populateCompanionPackages() {
@@ -1860,6 +1860,8 @@ function populateEventsSelect() {
   if (cur) sel.value = cur;
 }
 
+// In der Package-Verwaltung für die Online-Anmeldung ausgeblendet? (Spalte fehlt = wählbar)
+function pkgBookable(p) { return p.online_bookable !== false; }
 function populatePackageSelect() {
   var sel = document.getElementById('r_package');
   var cur = sel.value;
@@ -1868,6 +1870,7 @@ function populatePackageSelect() {
   if (role === 'Player') { filterWord = 'player'; emptyMsg = t('hint_no_player_packages'); }
   else if (ADULT_ROLES.indexOf(role) !== -1) { filterWord = 'adult'; emptyMsg = t('hint_no_adult_packages'); }
   var list = filterWord ? packagesData.filter(function(p) { var c = (p.category || '').toLowerCase(); return c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1); }) : packagesData;
+  list = list.filter(pkgBookable);
 
   // Änderungslink: das gebuchte Package bleibt wählbar, auch wenn es sonst nicht (mehr) angeboten wird
   if (storedReg && storedReg.package && role === storedReg.role && !list.some(function(p) { return p.code === storedReg.package; })) {

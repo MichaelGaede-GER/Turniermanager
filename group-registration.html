@@ -1941,6 +1941,8 @@ function populateRoleSelect(id, isAdult) {
   onRoleChange(id);
 }
 
+// In der Package-Verwaltung für die Online-Anmeldung ausgeblendet? (Spalte fehlt = wählbar)
+function pkgBookable(p) { return p.online_bookable !== false; }
 function populatePackageSelect(id) {
   var sel = document.getElementById('p_package_' + id);
   if (!sel) return;
@@ -1951,6 +1953,7 @@ function populatePackageSelect(id) {
   if (role === 'Player') { filterWord = 'player'; emptyMsg = t('hint_no_player_packages'); }
   else if (ADULT_ROLES.indexOf(role) !== -1) { filterWord = 'adult'; emptyMsg = t('hint_no_adult_packages'); }
   var list = filterWord ? packagesCache.filter(function(p) { var c = (p.category || '').toLowerCase(); return c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1); }) : packagesCache;
+  list = list.filter(pkgBookable);
   // Änderungslink: das gebuchte Package bleibt wählbar, auch wenn es sonst nicht (mehr) angeboten wird
   var st = storedByDom[id];
   if (st && st.package && role === st.role && !list.some(function(p) { return p.code === st.package; })) {

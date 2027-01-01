@@ -1503,9 +1503,10 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           Packages gelten nur für das aktuell aktive Event — Änderungen wirken sich nicht auf andere Events aus.
           Über "Aus Vorlage laden" kannst du ein zuvor gespeichertes Package-Muster in dieses Event übernehmen.
         </p>
+        <div id="pkgOnlineInfo" style="font-size:13px;margin:-6px 0 14px"></div>
         <div class="card">
           <div class="table-wrap"><table>
-            <thead><tr><th>Reihenfolge</th><th>Code</th><th>Kürzel</th><th>Kategorie</th><th>Nächte</th><th>Zimmer</th><th>Mahlzeiten</th><th>Meal inkl.</th><th>Transfer inkl.</th><th>Startgeld</th><th>Preis (€)</th><th></th></tr></thead>
+            <thead><tr><th>Online-Anmeldung</th><th>Reihenfolge</th><th>Code</th><th>Kürzel</th><th>Kategorie</th><th>Nächte</th><th>Zimmer</th><th>Mahlzeiten</th><th>Meal inkl.</th><th>Transfer inkl.</th><th>Startgeld</th><th>Preis (€)</th><th></th></tr></thead>
             <tbody id="packagesTable"><tr><td colspan="13" class="loading">Lade…</td></tr></tbody>
           </table></div>
         </div>
@@ -8684,6 +8685,7 @@ async function loadPackages() {
   populatePackageSelect();
   document.getElementById('packagesTable').innerHTML = packagesData.length ? packagesData.map((p, idx) => `
     <tr>
+      <td><label style="display:flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;font-size:12px;color:${p.online_bookable === false ? 'var(--text3)' : 'var(--green)'}" title="Bestimmt, ob dieses Package in der Einzel- und Gruppenanmeldung zur Auswahl steht"><input type="checkbox" aria-label="${esc(p.code)} online wählbar" style="width:16px;height:16px" ${p.online_bookable === false ? '' : 'checked'} onchange="setPackageOnline('${p.id}', this.checked)" /> ${p.online_bookable === false ? 'ausgeblendet' : 'wählbar'}</label>${!p.event_id && currentEventId ? '<div style="font-size:10px;color:var(--amber)">gilt für alle Events</div>' : ''}</td>
       <td>
         <input type="number" value="${p.sort_order||0}" style="width:60px;font-size:12px;padding:4px 6px" onchange="setPackageOrder('${p.id}', this.value)" title="Reihenfolge – kleinere Zahl erscheint weiter oben" />
       </td>
@@ -8702,6 +8704,28 @@ async function loadPackages() {
         <button class="btn danger" style="font-size:11px;padding:3px 8px" onclick="deletePackage('${p.id}')">Löschen</button>
       </td>
     </tr>`).join('') : '<tr><td colspan="13" class="empty">Keine Packages gefunden. SQL-Setup ausführen.</td></tr>';
+  renderPackageOnlineInfo();
+}
+
+// Übersicht und Warnung, falls für Spieler oder Erwachsene online nichts mehr wählbar ist
+function renderPackageOnlineInfo() {
+  var el = document.getElementById('pkgOnlineInfo'); if (!el) return;
+  if (!packagesData.length) { el.innerHTML = ''; return; }
+  var on = packagesData.filter(function(p) { return p.online_bookable !== false; });
+  var has = function(w) { return on.some(function(p) { return (p.category || '').toLowerCase().indexOf(w) >= 0; }); };
+  var miss = [['player', 'Spieler'], ['adult', 'Erwachsene (Coach, Eltern, Supporter)']].filter(function(x) { return !has(x[0]); }).map(function(x) { return x[1]; });
+  el.innerHTML = '<strong>' + on.length + ' von ' + packagesData.length + '</strong> Packages sind in der Online-Anmeldung wählbar.'
+    + (miss.length ? '<div style="color:var(--amber);margin-top:4px">⚠ Kein Package wählbar für: ' + miss.join(' und ') + '. Diese Personen können sich online nicht anmelden.</div>' : '');
+}
+async function setPackageOnline(id, on) {
+  var p = packagesData.find(function(x) { return x.id === id; }); if (!p) return;
+  if (!p.event_id && currentEventId && !confirm('Das Package „' + p.code + '“ ist keinem Event zugeordnet und gilt deshalb für alle Events. Die Änderung wirkt sich auf alle aus. Fortfahren?')) { loadPackages(); return; }
+  var r = await db.from('packages').update({ online_bookable: on }).eq('id', id).select('id');
+  if (r.error && /online_bookable/.test(r.error.message || '')) alert('Bitte zuerst die Datei sql-packages-waehlbar.sql in Supabase ausführen.');
+  else if (r.error) toast('⚠️ Fehler: ' + r.error.message);
+  else if (!(r.data || []).length) toast('⚠️ Nicht gespeichert, fehlt die Berechtigung?');
+  else toast(on ? '✅ ' + p.code + ' ist online wählbar' : '✅ ' + p.code + ' ist online ausgeblendet');
+  loadPackages();
 }
 
 // Speichert die per Zahlenfeld eingegebene Reihenfolge-Position direkt. Kleinere Zahl
