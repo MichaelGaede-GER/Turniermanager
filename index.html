@@ -561,6 +561,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <button class="btn" onclick="openCompanions()" title="Spieler ohne Begleitperson finden und anschreiben">🧑‍🤝‍🧑 Begleitpersonen</button>
             <button class="btn" onclick="openMergeHistory()" title="Zusammengeführte Duplikate ansehen und rückgängig machen">🔀 Zusammenführungen</button>
             <button class="btn" onclick="bulkSetKostenlosUT()" title="Setzt bei allen Teilnehmern mit Package U oder T den Zahlungsstatus auf Kostenlos">🆓 U/T → Kostenlos</button>
+            <button class="btn" onclick="openConfirmDialog()" title="Mehrere unbestätigte Anmeldungen auf einmal bestätigen">✅ Anmeldungen bestätigen</button>
             <button class="btn" onclick="openPayStatusCheck()" title="Zeigt alle Teilnehmer, deren gespeicherter Zahlungsstatus nicht zu Gesamt und Erhalten passt. Geändert wird erst nach deiner Freigabe.">💶 Zahlungsstatus prüfen</button>
           </div>
         </div>
@@ -6607,11 +6608,9 @@ function confirmBadgeHtml(p) {
   if (!cfg) return '';
   var extra = '';
   if (st === 'unconfirmed') {
-    extra = ' <button class="btn" style="font-size:9px;padding:0 4px;line-height:14px"'
-      + ' data-token="' + (p.confirm_token || '') + '"'
-      + ' data-id="' + (p.id || '') + '"'
-      + ' onclick="adminConfirmRegistration(this.dataset.token, this.dataset.id)"'
-      + ' title="Manuell best\u00e4tigen (z.B. wenn der Teilnehmer die Mail nicht findet)">\u2713</button>';
+    extra = '<div><button class="btn primary" style="font-size:12px;padding:5px 12px;margin-top:5px;white-space:nowrap"'
+      + ' data-id="' + esc(p.id || '') + '" onclick="openConfirmDialog(this.dataset.id)"'
+      + ' title="Anmeldung von Hand best\u00e4tigen, auch wenn der Link in der Mail abgelaufen ist">\u2713 Best\u00e4tigen</button></div>';
   }
   return '<div style="margin-top:3px"><span title="' + cfg.tip + '" style="display:inline-block;background:'
     + cfg.bg + ';color:#fff;border-radius:10px;font-size:9px;padding:1px 5px;font-weight:700;cursor:help">'
@@ -6642,7 +6641,7 @@ function confirmLinkBadgeHtml(p) {
 }
 function confirmRowAttr(p) {
   return confirmStatusOf(p) === 'unconfirmed'
-    ? ' style="opacity:0.62;background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(158,158,158,0.10) 6px,rgba(158,158,158,0.10) 12px)"'
+    ? ' style="opacity:0.85;background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(158,158,158,0.10) 6px,rgba(158,158,158,0.10) 12px)"'
     : '';
 }
 // ============================================================
@@ -6891,19 +6890,6 @@ async function handleRoomPartnersAfterSave(id, row) {
   if (ok) toast('🛏 ' + ok + ' Zimmerpartner in Zimmer ' + row.room_number + ' eingetragen');
 }
 
-// Nach dem Bestätigen: unbestätigte Zimmerpartner ebenfalls bestätigen?
-async function confirmRoomPartnersToo(id) {
-  if (!id) return;
-  await loadRoomPartnerData();
-  var open = (roomPartnerMap[id] || []).filter(function(o) { return !rpIsOut(o) && o.confirm_status === 'unconfirmed'; });
-  if (!open.length) return;
-  if (!confirm('Zimmerpartner ebenfalls bestätigen?\n\n' + open.map(rpName).join('\n'))) return;
-  var ids = open.map(function(o) { return o.id; });
-  var u = await db.from('participants').update({ confirm_status: 'confirmed', updated_at: new Date().toISOString() }).in('id', ids);
-  if (u.error) { alert('Fehler: ' + u.error.message); return; }
-  toast('✅ ' + ids.length + ' Zimmerpartner bestätigt');
-}
-
 // ---- Zimmer automatisch verteilen (Hotelbelegung) ----
 async function openAutoRoomAssign() {
   toast('Berechne Zimmerverteilung …');
@@ -6991,25 +6977,66 @@ async function openAutoRoomAssign() {
   if (typeof loadHotel === 'function') loadHotel();
 }
 
-async function adminConfirmRegistration(token, id) {
-  // Mit Token: regulärer RPC-Weg (bestätigt ggf. die ganze Gruppe).
-  if (token) {
-    if (!confirm('Diese Anmeldung manuell als bestaetigt markieren?\n\nNur nutzen, wenn der Teilnehmer den Bestaetigungslink nachweislich nicht erhalten hat.')) return;
-    var r = await db.rpc('confirm_registration', { p_token: token });
-    if (r.error) { alert('Fehler: ' + r.error.message); return; }
-    var n = (r.data && r.data.count) || 1;
-    alert(n > 1 ? (n + ' Anmeldungen der Gruppe wurden bestaetigt.') : 'Anmeldung wurde bestaetigt.');
-    try { await confirmRoomPartnersToo(id); } catch (e) { console.warn('Zimmerpartner-Bestätigung', e); }
-    loadParticipants();
+// Anmeldungen von Hand bestätigen. Bewusst direkt per ID und nicht über confirm_registration:
+// Diese Funktion gehört zum Link in der Mail und lehnt nach 7 Tagen ab ("expired").
+var _confirmList = [];
+async function openConfirmDialog(id) {
+  if (!canWrite('participants')) { toast('Keine Schreibberechtigung für Teilnehmer'); return; }
+  var all;
+  try { all = await loadAllEventRows('id,lastname,firstname,country,events,role,group_tp,confirm_token,confirm_status,withdraw,room_share_with,created_at'); }
+  catch (e) { alert('Teilnehmer konnten nicht geladen werden: ' + (e.message || e)); return; }
+  var open = all.filter(function(p) { return p.confirm_status === 'unconfirmed' && !rpIsOut(p); });
+  var me = id && open.find(function(p) { return p.id === id; });
+  if (id && !me) { toast('Diese Anmeldung ist schon bestätigt oder zurückgezogen'); loadParticipants(); return; }
+  if (me) {
+    // dazu: dieselbe Gruppe (gemeinsamer Link oder Gruppencode) und Zimmerpartner
+    var partners = [];
+    try { await loadRoomPartnerData(); partners = (roomPartnerMap[id] || []).map(function(o) { return o.id; }); } catch (e) { console.warn('Zimmerpartner', e); }
+    open = open.filter(function(p) {
+      return p === me || (me.confirm_token && p.confirm_token === me.confirm_token) || (/^GRP-/i.test(me.group_tp || '') && p.group_tp === me.group_tp) || partners.indexOf(p.id) >= 0;
+    });
+  }
+  if (!open.length) { toast('Alle Anmeldungen sind bestätigt'); return; }
+  open.sort(function(a, b) { return (a === me ? -1 : b === me ? 1 : 0) || rpName(a).localeCompare(rpName(b), 'de'); });
+  _confirmList = open;
+  if (me && open.length === 1) {
+    if (confirm('Anmeldung von ' + rpName(me) + ' bestätigen?')) await applyConfirm([me.id]);
     return;
   }
-  // Ohne Token (z.B. TP-Import oder Altbestand): direkt per ID bestätigen.
-  if (!id) { alert('Kein Bestaetigungs-Token und keine ID vorhanden – Bestätigung nicht möglich.'); return; }
-  if (!confirm('Diese Anmeldung ohne Bestätigungslink direkt als bestätigt markieren?\n\n(z.B. bei importierten Teilnehmern – ein Double-Opt-In ist hier nicht nötig.)')) return;
-  var ur = await db.from('participants').update({ confirm_status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', id);
-  if (ur.error) { alert('Fehler: ' + ur.error.message); return; }
-  toast('✅ Als bestätigt markiert');
-  try { await confirmRoomPartnersToo(id); } catch (e) { console.warn('Zimmerpartner-Bestätigung', e); }
+  var old = document.getElementById('manualConfirmModal'); if (old) old.remove();
+  var m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'manualConfirmModal';
+  m.innerHTML = '<div class="modal" role="dialog" aria-label="Anmeldungen bestätigen" style="width:680px"><button class="modal-close" aria-label="Schließen" onclick="closeConfirmDialog()">×</button>'
+    + '<h2 style="margin-bottom:6px">Anmeldungen bestätigen</h2><p style="font-size:13px;color:var(--text2);margin-bottom:12px">' + (me ? 'Zu ' + esc(rpName(me)) + ' gehören weitere unbestätigte Anmeldungen (Gruppe oder Zimmerpartner). Hake an, wen du mit bestätigen möchtest.' : open.length + ' unbestätigte Anmeldungen. Hake an, wen du bestätigen möchtest.') + ' Es wird keine E-Mail verschickt.</p>'
+    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="mcAll" onchange="toggleConfirmAll(this.checked)" /> Alle anhaken</label>'
+    + '<div class="table-wrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th style="width:34px"></th><th>Name</th><th>Land</th><th>Event</th><th>Rolle</th><th>Gruppe</th><th>Angemeldet</th></tr></thead><tbody>'
+    + open.map(function(p) {
+        return '<tr><td><input type="checkbox" class="mc-cb" value="' + esc(p.id) + '"' + (p === me ? ' checked' : '') + ' onchange="updateConfirmCount()" aria-label="' + esc(rpName(p)) + ' bestätigen" /></td><td><strong>' + esc(rpName(p)) + '</strong></td><td>' + esc(p.country || '–') + '</td><td>' + esc(p.events || '–') + '</td><td>' + esc(p.role || '–') + '</td><td style="font-size:11px">' + esc(p.group_tp || '–') + '</td><td>' + fmtDate(p.created_at) + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeConfirmDialog()">Abbrechen</button><button class="btn primary" id="mcApply" onclick="applyConfirm()"></button></div></div>';
+  document.body.appendChild(m); updateConfirmCount();
+}
+function closeConfirmDialog() { var m = document.getElementById('manualConfirmModal'); if (m) m.remove(); }
+function toggleConfirmAll(on) { document.querySelectorAll('.mc-cb').forEach(function(c) { c.checked = on; }); updateConfirmCount(); }
+function updateConfirmCount() {
+  var n = document.querySelectorAll('.mc-cb:checked').length, b = document.getElementById('mcApply');
+  b.disabled = !n; b.style.opacity = n ? '' : '.5'; b.textContent = n ? n + (n === 1 ? ' Anmeldung' : ' Anmeldungen') + ' bestätigen' : 'Bestätigen';
+  document.getElementById('mcAll').checked = n > 0 && n === _confirmList.length;
+}
+async function applyConfirm(ids) {
+  ids = ids || Array.from(document.querySelectorAll('.mc-cb:checked')).map(function(c) { return c.value; });
+  if (!ids.length) return;
+  var b = document.getElementById('mcApply'); if (b) { b.disabled = true; b.textContent = 'Speichere …'; }
+  var done = {}, err = '';
+  for (var i = 0; i < ids.length && !err; i += 50) {
+    var r = await db.from('participants').update({ confirm_status: 'confirmed', updated_at: new Date().toISOString() }).in('id', ids.slice(i, i + 50)).eq('confirm_status', 'unconfirmed').select('id,confirm_status');
+    if (r.error) err = r.error.message;
+    (r.data || []).forEach(function(x) { if (x.confirm_status === 'confirmed') done[x.id] = true; });
+  }
+  closeConfirmDialog();
+  // Nur melden, was wirklich gespeichert wurde
+  var ok = Object.keys(done).length, miss = _confirmList.filter(function(p) { return ids.indexOf(p.id) >= 0 && !done[p.id]; });
+  if (ok) toast('✅ ' + ok + (ok === 1 ? ' Anmeldung' : ' Anmeldungen') + ' bestätigt');
+  if (miss.length) alert('Nicht bestätigt: ' + miss.map(rpName).join(' · ') + (err ? '\n\nFehler: ' + err : '\n\nDie Datenbank hat die Änderung nicht übernommen, oder der Status wurde inzwischen geändert.'));
   loadParticipants();
 }
 
