@@ -189,8 +189,8 @@
           <div class="form-group full"><label data-i18n="f_hotel">Hotel <span class="req">*</span></label><select id="r_hotel"></select></div>
           <div class="form-group full" id="r_partner1_wrap" style="display:none">
             <label data-i18n="f_sharing_with_1">Sharing With</label>
-            <select id="r_partner1_type" onchange="onPartnerTypeChange(1)"><option value="Player" data-i18n="opt_player">Player</option><option value="Adult" data-i18n="opt_adult">Adult</option></select>
-            <div id="r_partner1_player_fields" style="margin-top:10px">
+            <select id="r_partner1_type" onchange="onPartnerTypeChange(1)"><option value="" data-i18n="ph_partner">– Please select –</option><option value="Player" data-i18n="opt_partner_player">Player</option><option value="Adult" data-i18n="opt_partner_adult">Adult</option><option value="Later" data-i18n="opt_partner_later">Later</option></select>
+            <div id="r_partner1_player_fields" style="display:none;margin-top:10px">
               <input type="text" id="r_partner1" data-i18n-ph="f_roompartner_ph" placeholder="Full name" />
             </div>
             <div id="r_partner1_adult_fields" style="display:none;margin-top:10px">
@@ -209,8 +209,8 @@
           </div>
           <div class="form-group full" id="r_partner2_wrap" style="display:none">
             <label data-i18n="f_sharing_with_2">Sharing With (2nd Roommate)</label>
-            <select id="r_partner2_type" onchange="onPartnerTypeChange(2)"><option value="Player" data-i18n="opt_player">Player</option><option value="Adult" data-i18n="opt_adult">Adult</option></select>
-            <div id="r_partner2_player_fields" style="margin-top:10px">
+            <select id="r_partner2_type" onchange="onPartnerTypeChange(2)"><option value="" data-i18n="ph_partner">– Please select –</option><option value="Player" data-i18n="opt_partner_player">Player</option><option value="Adult" data-i18n="opt_partner_adult">Adult</option><option value="Later" data-i18n="opt_partner_later">Later</option></select>
+            <div id="r_partner2_player_fields" style="display:none;margin-top:10px">
               <input type="text" id="r_partner2" data-i18n-ph="f_roompartner_ph" placeholder="Full name" />
             </div>
             <div id="r_partner2_adult_fields" style="display:none;margin-top:10px">
@@ -283,7 +283,7 @@
           <div class="form-group cnew"><label for="c_mobile" data-i18n="f_mobile"></label><input type="tel" id="c_mobile" placeholder="+49 151 …" /></div>
           <div class="form-group cnew full"><label for="c_email" data-i18n="f_email"></label><input type="email" id="c_email" placeholder="your@email.com" /></div>
           <div class="form-group cnew full"><label for="c_package" data-i18n="f_package"></label><select id="c_package" onchange="onCompanionPackageChange()"></select></div>
-          <div class="form-group full croom" id="c_share_wrap"><label class="checkbox-row"><input type="checkbox" id="c_share" onchange="updateCompanionRoomFields()" /><span data-i18n="c_share"></span></label></div>
+          <div class="form-group full croom" id="c_share_wrap"><label class="checkbox-row"><input type="checkbox" id="c_share" onchange="updateCompanionRoomFields();updatePartnerDisplay()" /><span data-i18n="c_share"></span></label></div>
           <div class="form-group croom cownroom"><label for="c_roomtype" data-i18n="f_roomtype"></label><select id="c_roomtype"></select></div>
           <div class="form-group croom cownroom"><label for="c_hotel" data-i18n="f_hotel"></label><select id="c_hotel"></select></div>
           <div class="form-group croom"><label for="c_checkin" data-i18n="f_checkin"></label><input type="date" id="c_checkin" onchange="calcCompanionCheckout()" /></div>
@@ -571,8 +571,19 @@ en: {
   room_partner_hint: "This person will share your room. Please make sure they also complete their own registration.",
   room_partner_memo_prefix: "Roommate(s): ",
   note_requested_room: "🛏 Requested room type",
-  f_sharing_with_1: "Sharing With",
-  f_sharing_with_2: "Sharing With (2nd Roommate)",
+  f_sharing_with_1: 'Sharing With <span class="req">*</span>',
+  f_sharing_with_2: 'Sharing With (2nd Roommate) <span class="req">*</span>',
+  ph_partner: "– Please select –",
+  opt_partner_player: "Player (registers separately)",
+  opt_partner_adult: "Adult",
+  opt_partner_later: "🕓 Roommate will be named later",
+  opt_partner_stored: "Already provided",
+  room_partner_later_hint: "🕓 Please add your roommate later via the edit link in your confirmation e-mail.",
+  room_single_use_hint: "For single use, please choose a single room package.",
+  note_roommate_later: "🔎 Zimmerpartner wird noch gesucht / roommate to be named later",
+  err_partner_missing: "Sharing With (roommate or “will be named later”)",
+  err_partner_name: "Name of roommate",
+  err_single_use: "A single room is only possible with a single room package",
   opt_player: "Player",
   opt_no: "No",
   opt_yes: "Yes",
@@ -741,8 +752,19 @@ de: {
   room_partner_hint: "Diese Person teilt sich das Zimmer mit dir. Bitte stelle sicher, dass sie sich ebenfalls eigenständig anmeldet.",
   room_partner_memo_prefix: "Zimmerpartner: ",
   note_requested_room: "🛏 Gewünschter Zimmertyp",
-  f_sharing_with_1: "Zimmer teilen mit",
-  f_sharing_with_2: "Zimmer teilen mit (2. Partner)",
+  f_sharing_with_1: 'Zimmer teilen mit <span class="req">*</span>',
+  f_sharing_with_2: 'Zimmer teilen mit (2. Partner) <span class="req">*</span>',
+  ph_partner: "– Bitte wählen –",
+  opt_partner_player: "Spieler (meldet sich separat an)",
+  opt_partner_adult: "Erwachsener",
+  opt_partner_later: "🕓 Zimmerpartner wird zu einem späteren Zeitpunkt angegeben",
+  opt_partner_stored: "Bereits angegeben",
+  room_partner_later_hint: "🕓 Bitte den Zimmerpartner später über den Bearbeitungslink in der Bestätigungsmail nachtragen.",
+  room_single_use_hint: "Bei Alleinnutzung bitte ein Single-Room-Package wählen.",
+  note_roommate_later: "🔎 Zimmerpartner wird noch gesucht",
+  err_partner_missing: "Zimmer teilen mit (Zimmerpartner oder „wird später angegeben“)",
+  err_partner_name: "Name des Zimmerpartners",
+  err_single_use: "Ein Einzelzimmer ist nur mit einem Single-Room-Package möglich",
   opt_player: "Spieler",
   opt_no: "Nein",
   opt_yes: "Ja",
@@ -1372,6 +1394,7 @@ function onCompanionPackageChange() {
   }
   if (companionNights() && !v('c_checkin') && v('r_checkin')) document.getElementById('c_checkin').value = v('r_checkin');
   calcCompanionCheckout();
+  updatePartnerDisplay();
   renderPaymentSummary();
 }
 function calcCompanionCheckout() {
@@ -1407,11 +1430,13 @@ function onCompanionModeChange() {
   document.getElementById('c_member_id_wrap').style.display = m === 'new' || m === 'existing' ? '' : 'none';
   if (isNew && !v('c_country') && v('r_country')) document.getElementById('c_country').value = v('r_country');
   updateCompanionRoomFields();
+  updatePartnerDisplay();
   renderPaymentSummary();
 }
 function updateCompanionCard() {
   var card = document.getElementById('companionCard');
   if (card) card.style.display = companionNeeded() ? '' : 'none';
+  updatePartnerDisplay();
 }
 // Änderungslink: Ist schon eine Begleitperson verknüpft? Ist die eigene ESID noch offen?
 async function loadCompanionState(token) {
@@ -1629,6 +1654,7 @@ function prefillFormForEdit(p) {
     }
   }
   setVal('r_memo', p.memo);
+  restorePartnersFromMemo();
   if (p.privacy_accepted_at) { var _pc = document.getElementById('privacyConsent'); if (_pc) _pc.checked = true; }
 
   // Bereits gespeichertes Foto in der Vorschau zeigen
@@ -1961,20 +1987,88 @@ function updateRoomPartnerFields() {
   var rt = document.getElementById('r_roomtype').value;
   var wrap1 = document.getElementById('r_partner1_wrap');
   var wrap2 = document.getElementById('r_partner2_wrap');
-  var hint = document.getElementById('r_roompartner_hint');
   var show1 = rt === 'Doppelzimmer' || rt === 'Dreibettzimmer';
   var show2 = rt === 'Dreibettzimmer';
   wrap1.style.display = show1 ? '' : 'none';
   wrap2.style.display = show2 ? '' : 'none';
   if (show1) { populatePartnerSelects(1); onPartnerTypeChange(1); } else { resetPartnerFields(1); }
   if (show2) { populatePartnerSelects(2); onPartnerTypeChange(2); } else { resetPartnerFields(2); }
-  hint.textContent = show1 ? t('room_partner_hint') : '';
   updateCompanionRoomFields();
+  updatePartnerDisplay();
+}
+
+// ---- Zimmerpartner: Pflichtangabe, „wird später angegeben" und bereits Gespeichertes ----
+var storedPartner = {}; // slot -> früher angegebener Zimmerpartner (Text aus den Notizen)
+function partnerType(slot) { return document.getElementById('r_partner' + slot + '_type').value; }
+function companionSharesRoom() {
+  var m = companionMode();
+  return companionNeeded() && (m === 'new' || m === 'pending') && companionNights() > 0 && companionCanShare() && document.getElementById('c_share').checked;
+}
+// Slots, für die gerade ein Zimmerpartner abgefragt wird (die Begleitperson belegt den ersten)
+function activePartnerSlots() {
+  if (document.getElementById('roomCard').style.display === 'none') return [];
+  var rt = v('r_roomtype'), slots = rt === 'Doppelzimmer' ? [1] : rt === 'Dreibettzimmer' ? [1, 2] : [];
+  return companionSharesRoom() ? slots.slice(1) : slots;
+}
+function updatePartnerDisplay() {
+  var slots = activePartnerSlots(), types = slots.map(partnerType);
+  [1, 2].forEach(function(n) { document.getElementById('r_partner' + n + '_wrap').style.display = slots.indexOf(n) !== -1 ? '' : 'none'; });
+  document.getElementById('r_roompartner_hint').textContent = !slots.length ? '' : types.indexOf('Later') !== -1 ? t('room_partner_later_hint')
+    : types.indexOf('Player') !== -1 ? t('room_partner_hint') : types.indexOf('') !== -1 ? t('room_single_use_hint') : '';
+  document.getElementById('r_roompartner_hint').style.display = document.getElementById('r_roompartner_hint').textContent ? '' : 'none';
+}
+function validatePartners() {
+  var errs = [];
+  activePartnerSlots().forEach(function(n) {
+    var type = partnerType(n), sel = document.getElementById('r_partner' + n + '_type');
+    // Zimmer ist vom Veranstalter schon vergeben → nicht erneut abfragen
+    var ok = !!type || (roomUnchanged() && storedReg && (storedReg.room_number || storedReg.room_share_with));
+    sel.classList.toggle('error', !ok);
+    if (!ok) errs.push(t('err_partner_missing'));
+    (type === 'Player' ? [''] : type === 'Adult' ? ['_lastname', '_firstname'] : []).forEach(function(f) {
+      var el = document.getElementById('r_partner' + n + f), miss = !el.value.trim();
+      el.classList.toggle('error', miss);
+      if (miss && errs.indexOf(t('err_partner_name')) === -1) errs.push(t('err_partner_name'));
+    });
+  });
+  // Keine Alleinnutzung über ein Double-/Triple-Package
+  var pkg = packagesData.find(function(p) { return p.code === selectedPackage; });
+  if (document.getElementById('roomCard').style.display !== 'none' && v('r_roomtype') === 'Einzelzimmer' && pkg
+    && (pkg.room_type === 'Doppelzimmer' || pkg.room_type === 'Dreibettzimmer')
+    && !(roomUnchanged() && storedReg && storedReg.package === selectedPackage)) {
+    errs.push(t('err_single_use'));
+    document.getElementById('r_roomtype').classList.add('error');
+  }
+  return errs;
+}
+// Änderungslink: Zimmerpartner-Angaben aus den Notizen zurück in die Auswahl holen
+function restorePartnersFromMemo() {
+  var el = document.getElementById('r_memo'), found = [], later = false;
+  var rest = el.value.split('|').map(function(x) { return x.trim(); }).filter(function(x) {
+    if (/^🔎 ?Zimmerpartner wird noch gesucht[^\n]*$/i.test(x)) { later = true; return false; }
+    var m = x.match(/^(?:Roommate\(s\)|Zimmerpartner): (\[[^\n]*)$/);
+    if (m) { found = found.concat(m[1].split(' / ')); return false; }
+    return x;
+  });
+  updateRoomPartnerFields();
+  var slots = activePartnerSlots();
+  if (!slots.length || found.length > slots.length || (!found.length && !later)) return; // Notizen unverändert lassen
+  el.value = rest.join(' | ');
+  slots.forEach(function(n, i) {
+    var sel = document.getElementById('r_partner' + n + '_type');
+    if (found[i]) {
+      storedPartner[n] = found[i];
+      var o = document.createElement('option');
+      o.value = 'Stored'; o.textContent = t('opt_partner_stored') + ': ' + found[i].replace(/^\[[^\]]*\] /, '').split(',')[0];
+      sel.appendChild(o); sel.value = 'Stored';
+    } else if (later) sel.value = 'Later';
+    onPartnerTypeChange(n);
+  });
 }
 
 function resetPartnerFields(slot) {
   document.getElementById('r_partner' + slot).value = '';
-  document.getElementById('r_partner' + slot + '_type').value = 'Player';
+  document.getElementById('r_partner' + slot + '_type').value = '';
   ['lastname', 'firstname', 'dob', 'member_id', 'passport_id', 'mobile', 'email'].forEach(function(f) {
     var el = document.getElementById('r_partner' + slot + '_' + f);
     if (el) el.value = '';
@@ -2007,10 +2101,11 @@ function onPartnerTypeChange(slot) {
   var playerFields = document.getElementById('r_partner' + slot + '_player_fields');
   var adultFields = document.getElementById('r_partner' + slot + '_adult_fields');
   var isAdult = type === 'Adult';
-  playerFields.style.display = isAdult ? 'none' : '';
+  playerFields.style.display = type === 'Player' ? '' : 'none';
   adultFields.style.display = isAdult ? '' : 'none';
-  if (isAdult) { document.getElementById('r_partner' + slot).value = ''; }
-  else {
+  if (type !== 'Player') document.getElementById('r_partner' + slot).value = '';
+  updatePartnerDisplay();
+  if (!isAdult) {
     ['lastname', 'firstname', 'dob', 'member_id', 'passport_id', 'mobile', 'email'].forEach(function(f) {
       var el = document.getElementById('r_partner' + slot + '_' + f);
       if (el) el.value = '';
@@ -2310,6 +2405,8 @@ async function submitRegistration() {
     });
   }
 
+  errors = errors.concat(validatePartners());
+
   // Shirt size only required while Player role is selected
   if (document.getElementById('r_shirt_wrap').style.display !== 'none') {
     var shirtEl = document.getElementById('r_shirt');
@@ -2366,6 +2463,7 @@ async function submitRegistration() {
   // registration, so there's no other participant record to link the sharing to.
   function describePartner(slot) {
     var type = document.getElementById('r_partner' + slot + '_type').value;
+    if (type === 'Stored') return storedPartner[slot];
     if (type === 'Adult') {
       var parts = [];
       var ln = v('r_partner' + slot + '_lastname'), fn = v('r_partner' + slot + '_firstname');
@@ -2383,10 +2481,11 @@ async function submitRegistration() {
     return name ? '[' + t('opt_player') + '] ' + name : null;
   }
   var partnerNames = [];
-  if (roomType === 'Doppelzimmer' || roomType === 'Dreibettzimmer') {
-    var p1 = describePartner(1); if (p1) partnerNames.push(p1);
-    if (roomType === 'Dreibettzimmer') { var p2 = describePartner(2); if (p2) partnerNames.push(p2); }
-  }
+  var partnerLater = false;
+  activePartnerSlots().forEach(function(n) {
+    if (partnerType(n) === 'Later') partnerLater = true;
+    var d = describePartner(n); if (d) partnerNames.push(d.replace(/[|\n]+/g, ' '));
+  });
   var memoParts = [];
   // Unverändertes Zimmer einer bestehenden Anmeldung: keine neuen Wartelisten-Hinweise
   var keepRoom = roomUnchanged();
@@ -2396,6 +2495,7 @@ async function submitRegistration() {
     memoParts.push(t('note_requested_room') + ': ' + (roomTypeLabelsMemo[roomType] || roomType));
   }
   if (partnerNames.length) memoParts.push(t('room_partner_memo_prefix') + partnerNames.join(' / '));
+  if (partnerLater) memoParts.push(t('note_roommate_later'));
   if (v('r_memo')) memoParts.push(v('r_memo'));
   var combinedMemo = memoParts.join(' | ') || null;
 

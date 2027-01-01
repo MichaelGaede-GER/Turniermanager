@@ -308,6 +308,9 @@ var shareNextFrom = {};
 // Zuordnung steht fest, kann aber erst greifen, sobald bei der Person die Zimmerfelder
 // sichtbar sind (Package mit Nächten gewählt): memberId -> anchorId
 var pendingJoin = {};
+// Kein Zimmerpartner aus dieser Gruppe: id -> 'later' (wird später angegeben) oder
+// 'ext' (meldet sich separat an, Name im Feld p_extroommate_<id>)
+var roomNote = {};
 var suppressAutoShare = false; // beim Laden einer bestehenden Anmeldung keine Auto-Zuordnung
 var ageAutoFilledFlag = {}; // participantId -> true if Age Category was last set automatically (not by the user)
 
@@ -389,7 +392,7 @@ en: {
   f_shirt: 'Shirt Size <span class="req">*</span>',
   f_package: 'Package <span class="req">*</span>',
   f_roomtype: 'Room Type <span class="req">*</span>',
-  f_shareroom: "Share Room With",
+  f_shareroom: 'Share Room With <span class="req">*</span>',
   f_hotel: 'Hotel <span class="req">*</span>',
   f_checkin: 'Check-in Date <span class="req">*</span>',
   f_checkout: 'Check-out Date <span class="req">*</span>',
@@ -425,7 +428,19 @@ en: {
   ph_select_roomtype: "– Select room type –",
   ph_select_hotel: "– Select hotel –",
   ph_select_size: "– Select size –",
-  ph_not_sharing: "– Not sharing / own room –",
+  ph_select_share: "– Please select –",
+  opt_share_ext: "👤 Roommate registers separately (enter name)",
+  opt_share_later: "🕓 Roommate will be named later",
+  opt_share_clear: "✖ Remove this roommate assignment",
+  ph_ext_roommate: "Full name of the roommate",
+  hint_share_later: "🕓 Please add the roommate later via the edit link in your confirmation e-mail.",
+  hint_single_use: "For single use, please choose a single room package.",
+  note_roommate_later: "🔎 Zimmerpartner wird noch gesucht / roommate to be named later",
+  note_roommate_ext: "👤 Roommate registers separately",
+  err_share_missing: "Share Room With – please select a roommate or “Roommate will be named later”",
+  err_share_ext_name: "Please enter the name of the roommate who registers separately",
+  err_share_next_missing: "Share Room With – the next person has not been added yet. Please add them or choose another option",
+  err_single_use: "A single room is only possible with a single room package. Please change the package or the room type",
   ph_auto_select: "– Auto / Select –",
   ph_loading: "Loading…",
 
@@ -456,8 +471,6 @@ en: {
   hint_share_next_pending: "🛏 The next participant you add will automatically be placed in this room.",
   hint_sharing_badge: "🛏 Shares room with: ",
   toast_auto_shared: "🛏 Automatically placed in the room of ",
-  warn_room_no_partner_intro: "The following participants booked a shared room but have no roommate in this group:",
-  warn_room_no_partner_q: "Submit anyway? (e.g. if the roommate registers separately, please name them in the notes.)",
   err_generic: "❌ Error: ",
   err_player_blocked: "⛔ Registration not possible. This player is currently blocked.\nReason: ",
   err_at_least_one_participant: "At least one participant is required",
@@ -569,7 +582,7 @@ de: {
   f_shirt: 'Shirtgröße <span class="req">*</span>',
   f_package: 'Package <span class="req">*</span>',
   f_roomtype: 'Zimmertyp <span class="req">*</span>',
-  f_shareroom: "Zimmer teilen mit",
+  f_shareroom: 'Zimmer teilen mit <span class="req">*</span>',
   f_hotel: 'Hotel <span class="req">*</span>',
   f_checkin: 'Check-in Datum <span class="req">*</span>',
   f_checkout: 'Check-out Datum <span class="req">*</span>',
@@ -605,7 +618,19 @@ de: {
   ph_select_roomtype: "– Zimmertyp wählen –",
   ph_select_hotel: "– Hotel wählen –",
   ph_select_size: "– Größe wählen –",
-  ph_not_sharing: "– Kein geteiltes Zimmer / eigenes Zimmer –",
+  ph_select_share: "– Bitte wählen –",
+  opt_share_ext: "👤 Zimmerpartner meldet sich separat an (Name angeben)",
+  opt_share_later: "🕓 Zimmerpartner wird zu einem späteren Zeitpunkt angegeben",
+  opt_share_clear: "✖ Zimmerzuordnung aufheben",
+  ph_ext_roommate: "Vollständiger Name des Zimmerpartners",
+  hint_share_later: "🕓 Bitte den Zimmerpartner später über den Bearbeitungslink in der Bestätigungsmail nachtragen.",
+  hint_single_use: "Bei Alleinnutzung bitte ein Single-Room-Package wählen.",
+  note_roommate_later: "🔎 Zimmerpartner wird noch gesucht",
+  note_roommate_ext: "👤 Zimmerpartner meldet sich separat an",
+  err_share_missing: "Zimmer teilen mit – bitte einen Zimmerpartner oder „wird zu einem späteren Zeitpunkt angegeben“ wählen",
+  err_share_ext_name: "Bitte den Namen des Zimmerpartners angeben, der sich separat anmeldet",
+  err_share_next_missing: "Zimmer teilen mit – die nächste Person wurde noch nicht hinzugefügt. Bitte hinzufügen oder etwas anderes wählen",
+  err_single_use: "Ein Einzelzimmer ist nur mit einem Single-Room-Package möglich. Bitte Package oder Zimmertyp ändern",
   ph_auto_select: "– Automatisch / Auswählen –",
   ph_loading: "Wird geladen…",
 
@@ -636,8 +661,6 @@ de: {
   hint_share_next_pending: "🛏 Die nächste hinzugefügte Person wird automatisch in dieses Zimmer eingetragen.",
   hint_sharing_badge: "🛏 Teilt Zimmer mit: ",
   toast_auto_shared: "🛏 Automatisch ins Zimmer eingetragen von ",
-  warn_room_no_partner_intro: "Folgende Teilnehmer haben ein geteiltes Zimmer gebucht, aber keinen Zimmerpartner in dieser Gruppe:",
-  warn_room_no_partner_q: "Trotzdem absenden? (Falls der Zimmerpartner separat angemeldet wird, bitte in den Notizen angeben.)",
   err_generic: "❌ Fehler: ",
   err_player_blocked: "⛔ Anmeldung nicht möglich. Diese Person ist derzeit gesperrt.\nGrund: ",
   err_at_least_one_participant: "Mindestens ein Teilnehmer ist erforderlich",
@@ -925,6 +948,7 @@ async function init() {
       if (btn) btn.textContent = 'Änderungen speichern';
       refreshAllShareSelects();
       restoreRoomShares(editR.data);
+      restoreRoomNotes(editR.data);
       refreshAllShareSelects();
       participantIds.forEach(function(d) { var e = document.getElementById('p_roomtype_' + d); storedRoomByDom[d] = e ? e.value : ''; });
       await loadCompanionState(editParam);
@@ -1299,6 +1323,50 @@ async function linkCompanions(dbIds, token) {
   return failed;
 }
 
+// Automatische Notizen zum offenen bzw. separat angemeldeten Zimmerpartner (DE + EN)
+var ROOM_NOTE_LATER_RE = /🔎 ?Zimmerpartner wird noch gesucht[^|\n]*/i;
+var ROOM_NOTE_EXT_RE = /👤 ?(?:Zimmerpartner meldet sich separat an|Roommate registers separately): ?([^|\n]*)/i;
+function restoreRoomNotes(records) {
+  records.forEach(function(rec, idx) {
+    var id = participantIds[idx], memo = String(rec.memo || '');
+    if (!id || roomShareOf[id] || !shareFieldActive(id)) return;
+    var ext = memo.match(ROOM_NOTE_EXT_RE);
+    if (ext) {
+      roomNote[id] = 'ext';
+      document.getElementById('p_extroommate_' + id).value = ext[1].trim();
+    } else if (ROOM_NOTE_LATER_RE.test(memo)) roomNote[id] = 'later';
+  });
+}
+function isSharedRoomType(rt) { return (ROOM_MAX[rt] || 1) > 1; }
+function shareFieldActive(id) {
+  var wrap = document.getElementById('p_shareroom_wrap_' + id), rt = document.getElementById('p_roomtype_' + id);
+  return !!(wrap && wrap.style.display !== 'none' && rt && isSharedRoomType(rt.value));
+}
+// Zimmerpartner ist mit jemandem außerhalb dieser Gruppe verknüpft (z.B. im Admin-Tool)
+function linkedOutsideGroup(id) {
+  var s = storedByDom[id];
+  return !!(s && s.room_share_with && !Object.keys(dbIdByParticipantId).some(function(d) { return dbIdByParticipantId[d] === s.room_share_with; }));
+}
+// Pflichtprüfung „Zimmer teilen mit": liefert den Fehlertext oder ''
+function roomShareError(id) {
+  if (!shareFieldActive(id)) return '';
+  if (roomNote[id] === 'ext') return v('p_extroommate_' + id) ? '' : t('err_share_ext_name');
+  if (roomNote[id] || getRoommateNames(id)) return '';
+  if (shareNextFrom[id]) return t('err_share_next_missing');
+  // Zimmer ist vom Veranstalter schon vergeben/verknüpft → nicht erneut abfragen
+  if (roomUnchanged(id) && (storedByDom[id].room_number || linkedOutsideGroup(id))) return '';
+  return t('err_share_missing');
+}
+// Keine Alleinnutzung über ein Double-/Triple-Package: dafür gibt es Single-Room-Packages
+function singleUseError(id) {
+  var rt = document.getElementById('p_roomtype_' + id), wrap = document.getElementById('p_roomtype_wrap_' + id);
+  if (!rt || rt.value !== 'Einzelzimmer' || !wrap || wrap.style.display === 'none') return '';
+  var code = v('p_package_' + id), pkg = packagesCache.find(function(p) { return p.code === code; });
+  if (!pkg || !isSharedRoomType(pkg.room_type)) return '';
+  if (roomUnchanged(id) && storedByDom[id].package === code) return '';
+  return t('err_single_use');
+}
+
 // Bestehende Anmeldung: Zahlungsstatus nie anfassen, Zimmer/Preis nur bei neuer Auswahl ändern.
 function roomUnchanged(id) {
   var e = document.getElementById('p_roomtype_' + id);
@@ -1308,7 +1376,7 @@ function roomUnchanged(id) {
 function keptMemo(id) {
   var m = storedByDom[id] && storedByDom[id].memo;
   if (!m) return null;
-  return String(m).split('|').map(function(x) { return x.trim(); }).filter(function(x) {
+  return String(m).replace(ROOM_NOTE_LATER_RE, '').replace(ROOM_NOTE_EXT_RE, '').split('|').map(function(x) { return x.trim(); }).filter(function(x) {
     return x && !/^(⏰ Registered after deadline|(👥\s*)?(teilt zimmer mit|sharing room with):|(🛏\s*)?(requested room type|gewünschter zimmertyp):)/i.test(x);
   }).join(' | ') || null;
 }
@@ -1320,6 +1388,8 @@ function rowForUpdate(row, id) {
     var w = document.getElementById('p_roomtype_wrap_' + id);
     if (w && w.style.display === 'none') ['room_type', 'hotel', 'checkin', 'checkout', 'room_share_with'].forEach(function(k) { delete o[k]; });
   }
+  // Verknüpfung mit einer Person außerhalb der Gruppe nicht löschen, solange nichts Neues gewählt wurde
+  if (!o.room_share_with && !roomNote[id] && !getRoommateNames(id) && linkedOutsideGroup(id) && shareFieldActive(id)) delete o.room_share_with;
   if (o.confirmation_letter_type && o.confirmation_letter_type === s.confirmation_letter_type) delete o.confirmation_letter_price;
   return o;
 }
@@ -1645,7 +1715,7 @@ function addParticipantRow() {
     + '<div class="form-group" id="p_shirt_wrap_' + id + '" style="display:none"><label data-i18n="f_shirt">' + t('f_shirt') + '</label><select id="p_shirt_' + id + '"></select></div>'
     + '<div class="form-group"><label data-i18n="f_package">' + t('f_package') + '</label><select id="p_package_' + id + '" onchange="onPackageChange(' + id + ')"><option value="">' + t('ph_loading') + '</option></select></div>'
     + '<div class="form-group" id="p_roomtype_wrap_' + id + '" style="display:none"><label data-i18n="f_roomtype">' + t('f_roomtype') + '</label><select id="p_roomtype_' + id + '" onchange="onRoomTypeChange(' + id + ')"></select></div>'
-    + '<div class="form-group" id="p_shareroom_wrap_' + id + '" style="display:none"><label data-i18n="f_shareroom">' + t('f_shareroom') + '</label><select id="p_shareroom_' + id + '" onchange="onShareRoomChange(' + id + ')"></select><div class="esid-hint" id="p_share_hint_' + id + '" style="color:var(--blue);font-weight:600"></div></div>'
+    + '<div class="form-group" id="p_shareroom_wrap_' + id + '" style="display:none"><label data-i18n="f_shareroom">' + t('f_shareroom') + '</label><select id="p_shareroom_' + id + '" onchange="onShareRoomChange(' + id + ')"></select><input type="text" id="p_extroommate_' + id + '" maxlength="120" style="display:none;margin-top:8px" data-i18n-ph="ph_ext_roommate" placeholder="' + t('ph_ext_roommate') + '" /><div class="esid-hint" id="p_share_hint_' + id + '" style="color:var(--blue);font-weight:600"></div></div>'
     + '<div class="form-group full" id="p_hotel_wrap_' + id + '" style="display:none"><label data-i18n="f_hotel">' + t('f_hotel') + '</label><select id="p_hotel_' + id + '"></select></div>'
     + '<div class="form-group" id="p_checkin_wrap_' + id + '" style="display:none;grid-column:1"><label data-i18n="f_checkin">' + t('f_checkin') + '</label><input type="date" id="p_checkin_' + id + '" onchange="calcCheckout(' + id + ')" /></div>'
     + '<div class="form-group" id="p_checkout_wrap_' + id + '" style="display:none"><label data-i18n="f_checkout">' + t('f_checkout') + '</label><input type="date" id="p_checkout_' + id + '" /><div class="esid-hint" id="p_checkout_hint_' + id + '"></div></div>'
@@ -1776,6 +1846,7 @@ function removeParticipantRow(id) {
   clearShareAssignment(id);
   releaseAsAnchor(id);
   delete pendingJoin[id];
+  delete roomNote[id];
   Object.keys(pendingJoin).forEach(function(m) { if (pendingJoin[m] === id) delete pendingJoin[m]; });
   delete ageAutoFilledFlag[id];
   var el = document.getElementById('p_card_' + id);
@@ -2191,40 +2262,47 @@ function releaseAsAnchor(id, keepPending) {
 function onShareRoomChange(id) {
   var val = document.getElementById('p_shareroom_' + id).value;
   delete pendingJoin[id]; // aktive Auswahl ersetzt eine vorgemerkte Zuordnung
-  if (val === '__next__') {
-    clearShareAssignment(id);
-    shareNextFrom[id] = true;
-    refreshAllShareSelects();
-    loadRoomAvailability();
-    return;
-  }
   delete shareNextFrom[id];
+  delete roomNote[id];
   clearShareAssignment(id);
-  if (val) {
-    var anchor = parseInt(val, 10);
-    var anchorRoomType = document.getElementById('p_roomtype_' + anchor).value;
-    if (!roomShareGroups[anchor]) roomShareGroups[anchor] = { roomType: anchorRoomType, members: [anchor] };
-    roomShareGroups[anchor].members.push(id);
-    roomShareOf[id] = anchor;
-    var rtSel = document.getElementById('p_roomtype_' + id);
-    rtSel.value = roomShareGroups[anchor].roomType;
-    rtSel.disabled = true;
-
-    // Take over the roommate's check-in/check-out/hotel and keep them synced going forward
-    var anchorCi = document.getElementById('p_checkin_' + anchor).value;
-    var anchorCo = document.getElementById('p_checkout_' + anchor).value;
-    var anchorHo = document.getElementById('p_hotel_' + anchor) ? document.getElementById('p_hotel_' + anchor).value : '';
-    var ciEl = document.getElementById('p_checkin_' + id);
-    var coEl = document.getElementById('p_checkout_' + id);
-    var hoEl = document.getElementById('p_hotel_' + id);
-    var hintEl = document.getElementById('p_checkout_hint_' + id);
-    if (ciEl) { ciEl.value = anchorCi; ciEl.disabled = true; }
-    if (coEl) { coEl.value = anchorCo; coEl.disabled = true; }
-    if (hoEl) { hoEl.value = anchorHo; hoEl.disabled = true; }
-    if (hintEl) hintEl.textContent = t('hint_synced');
+  if (val === '__next__') shareNextFrom[id] = true;
+  else if (val === '__later__') roomNote[id] = 'later';
+  else if (val === '__ext__') roomNote[id] = 'ext';
+  else if (val === '__clear__') releaseAsAnchor(id);
+  else if (val) {
+    var target = parseInt(val, 10);
+    if (participantIds.indexOf(target) > participantIds.indexOf(id)) {
+      // Weiter unten stehende Person gewählt: sie (und ihre Mitbewohner) kommen in das
+      // Zimmer dieser Person, damit der „Anker" immer die zuerst erfasste Person bleibt.
+      var moving = roomShareGroups[target] ? roomShareGroups[target].members.slice() : [target];
+      releaseAsAnchor(target);
+      moving.forEach(function(m) { clearShareAssignment(m); joinRoom(m, id); });
+    } else joinRoom(id, target);
   }
   refreshAllShareSelects();
   loadRoomAvailability();
+  if (val === '__ext__') document.getElementById('p_extroommate_' + id).focus();
+}
+
+// Person in das Zimmer des Ankers legen: Zimmertyp, Hotel und Check-in/-out übernehmen
+function joinRoom(id, anchor) {
+  var anchorRoomType = document.getElementById('p_roomtype_' + anchor).value;
+  if (!roomShareGroups[anchor]) roomShareGroups[anchor] = { roomType: anchorRoomType, members: [anchor] };
+  roomShareGroups[anchor].members.push(id);
+  roomShareOf[id] = anchor;
+  delete shareNextFrom[id];
+  delete pendingJoin[id];
+  var rtSel = document.getElementById('p_roomtype_' + id);
+  rtSel.value = roomShareGroups[anchor].roomType;
+  rtSel.disabled = true;
+
+  // Take over the roommate's check-in/check-out/hotel and keep them synced going forward
+  ['p_checkin_', 'p_checkout_', 'p_hotel_'].forEach(function(f) {
+    var from = document.getElementById(f + anchor), to = document.getElementById(f + id);
+    if (to) { to.value = from ? from.value : ''; to.disabled = true; }
+  });
+  var hintEl = document.getElementById('p_checkout_hint_' + id);
+  if (hintEl) hintEl.textContent = t('hint_synced');
 }
 
 function participantLabel(id) {
@@ -2257,21 +2335,29 @@ function refreshAllShareSelects() {
     var isAnchorWithMembers = !!(ownGrp && ownGrp.members.length > 1);
     var ownRoomFull = isAnchorWithMembers && ownGrp.members.length >= (ROOM_MAX[ownGrp.roomType || ownRt] || 1);
     if (shareNextFrom[id] && (isMember || ownRoomFull || !ownRt || ownRt === 'Einzelzimmer')) delete shareNextFrom[id];
+    if (roomNote[id] && (isMember || ownRoomFull || !isSharedRoomType(ownRt))) delete roomNote[id];
 
     var roommates = getRoommateNames(id);
     // Erste Option: wer bereits Anker eines geteilten Zimmers ist, sieht hier seine Mitbewohner
-    var firstLabel = isAnchorWithMembers ? (t('hint_sharing_with') + (roommates || []).join(', ')) : t('ph_not_sharing');
+    var firstLabel = isAnchorWithMembers ? (t('hint_sharing_with') + (roommates || []).join(', ')) : t('ph_select_share');
     var nextOpt = (!isMember && ownRt && ownRt !== 'Einzelzimmer' && !ownRoomFull)
       ? '<option value="__next__">' + t('opt_share_next') + '</option>' : '';
+    var noteOpts = (isSharedRoomType(ownRt) && !ownRoomFull)
+      ? '<option value="__ext__">' + t('opt_share_ext') + '</option><option value="__later__">' + t('opt_share_later') + '</option>' : '';
+    if (isAnchorWithMembers) noteOpts += '<option value="__clear__">' + t('opt_share_clear') + '</option>';
+    var extEl = document.getElementById('p_extroommate_' + id);
+    if (extEl) { extEl.style.display = roomNote[id] === 'ext' ? '' : 'none'; if (roomNote[id] !== 'ext') { extEl.value = ''; extEl.classList.remove('error'); } }
 
     if (hintEl) {
       var hintParts = [];
       if (roommates && roommates.length) hintParts.push(t('hint_sharing_badge') + roommates.join(', '));
       if (shareNextFrom[id]) hintParts.push(t('hint_share_next_pending'));
+      if (roomNote[id] === 'later') hintParts.push(t('hint_share_later'));
+      if (!hintParts.length && isSharedRoomType(ownRt)) hintParts.push(t('hint_single_use'));
       hintEl.innerHTML = hintParts.join('<br>');
     }
 
-    var currentVal = roomShareOf[id] ? String(roomShareOf[id]) : (shareNextFrom[id] ? '__next__' : '');
+    var currentVal = roomShareOf[id] ? String(roomShareOf[id]) : (shareNextFrom[id] ? '__next__' : roomNote[id] ? '__' + roomNote[id] + '__' : '');
     var candidates = [];
     var seenAnchors = {};
     // Anker mit bereits zugeordneten Mitbewohnern können sich nicht selbst einem anderen
@@ -2289,11 +2375,27 @@ function refreshAllShareSelects() {
       if (members.length >= (ROOM_MAX[rt] || 1) && !isCurrentSelection) continue; // room full, hide
       candidates.push({ id: anchor, label: participantLabel(anchor) + ' (' + (labels[rt] || rt) + ', ' + members.length + '/' + ROOM_MAX[rt] + ')' });
     }
+    // Auch weiter unten stehende Personen anbieten — nur mit gleichem Zimmertyp und solange
+    // alle zusammen ins Zimmer passen.
+    if (isSharedRoomType(ownRt) && !ownRoomFull) {
+      var ownCount = isAnchorWithMembers ? ownGrp.members.length : 1;
+      for (var j = idx + 1; j < participantIds.length; j++) {
+        var lateAnchor = roomShareOf[participantIds[j]] || participantIds[j];
+        if (seenAnchors[lateAnchor] || participantIds.indexOf(lateAnchor) < idx || lateAnchor === id) continue;
+        seenAnchors[lateAnchor] = true;
+        var lateRtEl = document.getElementById('p_roomtype_' + lateAnchor);
+        if (!lateRtEl || lateRtEl.value !== ownRt) continue;
+        var lateCount = roomShareGroups[lateAnchor] ? roomShareGroups[lateAnchor].members.length : 1;
+        if (ownCount + lateCount > ROOM_MAX[ownRt]) continue;
+        candidates.push({ id: lateAnchor, label: participantLabel(lateAnchor) + ' (' + (labels[ownRt] || ownRt) + ', ' + lateCount + '/' + ROOM_MAX[ownRt] + ')' });
+      }
+    }
     sel.disabled = false;
-    sel.innerHTML = '<option value="">' + firstLabel + '</option>' + nextOpt + candidates.map(function(c) {
+    sel.innerHTML = '<option value="">' + firstLabel + '</option>' + candidates.map(function(c) {
       return '<option value="' + c.id + '">' + c.label + '</option>';
-    }).join('');
+    }).join('') + nextOpt + noteOpts;
     sel.value = currentVal;
+    if (currentVal || isAnchorWithMembers || !isSharedRoomType(ownRt)) sel.classList.remove('error');
   });
 }
 
@@ -2663,6 +2765,14 @@ async function submitGroupRegistration() {
       });
     }
 
+    // Geteiltes Zimmer: Zimmerpartner oder „wird später angegeben" ist Pflicht
+    var shareErr = roomShareError(id), singleErr = singleUseError(id);
+    var shareErrEl = document.getElementById((roomNote[id] === 'ext' ? 'p_extroommate_' : 'p_shareroom_') + id);
+    if (shareErr) errors.push(label + ': ' + shareErr);
+    if (shareErrEl) shareErrEl.classList.toggle('error', !!shareErr);
+    if (singleErr) { errors.push(label + ': ' + singleErr); document.getElementById('p_roomtype_' + id).classList.add('error'); }
+    else if (document.getElementById('p_roomtype_' + id).value) document.getElementById('p_roomtype_' + id).classList.remove('error');
+
     // Confirmation Letter fields are only required while "required?" is set to Yes for this participant
     var needsLetter = document.getElementById('p_visa_' + id).value === 'Ja';
     if (needsLetter) {
@@ -2749,6 +2859,8 @@ async function submitGroupRegistration() {
     var roomMemoParts = [];
     if (roomType && (keepRoom ? storedByDom[id].room_type === 'Warteliste' && roomType !== 'Warteliste' : isPastDeadline)) roomMemoParts.push(t('note_requested_room') + ': ' + (roomTypeLabels[roomType] || roomType));
     if (roommates && roommates.length) roomMemoParts.push(t('note_sharing_with') + ': ' + roommates.join(', '));
+    if (roomNote[id] === 'later') roomMemoParts.push(t('note_roommate_later'));
+    if (roomNote[id] === 'ext') roomMemoParts.push(t('note_roommate_ext') + ': ' + v('p_extroommate_' + id).replace(/[|\n]+/g, ' '));
     var roomMemo = roomMemoParts.length ? roomMemoParts.join(' | ') : null;
 
     rows.push({
@@ -2825,29 +2937,6 @@ async function submitGroupRegistration() {
     return;
   }
   errBox.style.display = 'none';
-
-  // Hinweis (kein Blocker): geteiltes Zimmer gebucht, aber kein Zimmerpartner in der Gruppe
-  var lonelyShared = participantIds.filter(function(pid) {
-    var wrap = document.getElementById('p_shareroom_wrap_' + pid);
-    if (!wrap || wrap.style.display === 'none') return false;
-    var rt = (document.getElementById('p_roomtype_' + pid) || {}).value;
-    if (!rt || rt === 'Einzelzimmer') return false;
-    return !roomShareOf[pid] && !(roomShareGroups[pid] && roomShareGroups[pid].members.length > 1);
-  });
-  if (lonelyShared.length) {
-    var lonelyLabels = ROOM_TYPE_LABELS[LANG] || ROOM_TYPE_LABELS.en;
-    var lonelyMsg = t('warn_room_no_partner_intro') + '\n\n'
-      + lonelyShared.map(function(pid) {
-          var rt = document.getElementById('p_roomtype_' + pid).value;
-          return '• ' + participantLabel(pid) + ' (' + (lonelyLabels[rt] || rt) + ')';
-        }).join('\n')
-      + '\n\n' + t('warn_room_no_partner_q');
-    if (!window.confirm(lonelyMsg)) {
-      var firstWrap = document.getElementById('p_shareroom_wrap_' + lonelyShared[0]);
-      if (firstWrap) firstWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-  }
 
   var btn = document.getElementById('submitBtn');
   btn.disabled = true; btn.textContent = t('submitting');

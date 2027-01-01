@@ -6723,11 +6723,38 @@ function buildRoomMateMap(list) {
   });
 }
 
+// Oranger Hinweis: geteiltes Zimmer gebucht, aber (noch) kein Zimmerpartner bzw. Bett frei.
+// Verschwindet, sobald ein Partner verknüpft ist oder im selben Zimmer liegt.
+function roomPartnerOpenHtml(p, partners) {
+  if (rpIsOut(p)) return '';
+  var memo = String(p.memo || '');
+  var type = p.room_type;
+  if (type === 'Warteliste') {
+    var w = memo.match(/(?:gew(?:ü|ue)nschter zimmertyp|requested room type): *(doppel|double|dreibett|triple)/i);
+    type = !w ? '' : /^d(oppel|ouble)/i.test(w[1]) ? 'Doppelzimmer' : 'Dreibettzimmer';
+  }
+  var max = RP_MAX[type] || 1, n = partners.filter(function(o) { return !rpIsOut(o); }).length;
+  if (max < 2 || n >= max - 1) return '';
+  var later = /🔎 ?Zimmerpartner wird noch gesucht/i.test(memo);
+  var ext = memo.match(/👤 ?(?:Zimmerpartner meldet sich separat an|Roommate registers separately): ?([^|\n]+)/i)
+    || memo.match(/(?:^|[|\n] *)(?:Zimmerpartner|Roommate\(s\)): *([^|\n]+)/i);
+  var text, tip;
+  if (ext && !later) {
+    text = '👤 Zimmerpartner separat: ' + ext[1].replace(/\[(Player|Spieler|Adult|Erwachsener)\] */g, '').split(' / ').map(function(x) { return x.split(',')[0].trim(); }).join(', ');
+    tip = 'Laut Notiz genannt, aber noch nicht verknüpft oder im selben Zimmer eingetragen';
+  } else if (n) { text = '🔎 Noch 1 Bett frei'; tip = type + ' ist noch nicht voll belegt'; }
+  else if (later) { text = '🔎 Zimmerpartner gesucht'; tip = 'Bei der Anmeldung gewählt: Zimmerpartner wird zu einem späteren Zeitpunkt angegeben'; }
+  else if (partners.length) { text = '🔎 Zimmerpartner gesucht'; tip = 'Der bisherige Zimmerpartner hat abgesagt'; }
+  else { text = '🔎 Kein Zimmerpartner'; tip = type + ' gebucht, aber kein Zimmerpartner angegeben'; }
+  return '<div style="margin-top:3px"><span title="' + esc(tip) + '" style="display:inline-block;background:#ef9f27;color:#fff;border-radius:10px;font-size:9px;padding:1px 6px;font-weight:700;white-space:normal;line-height:1.5">' + esc(text) + '</span></div>';
+}
+
 // Badge in der Teilnehmerliste: Zimmerpartner + Hinweise (anderes Zimmer / Daten abweichend)
 function roomPartnerBadgeHtml(p) {
   var booked = roomPartnerMap[p.id] || [];
   var partners = booked.concat((roomMateMap[p.id] || []).filter(function(o) { return !booked.some(function(b) { return b.id === o.id; }); }));
-  if (!partners.length) return '';
+  var openHtml = roomPartnerOpenHtml(p, partners);
+  if (!partners.length) return openHtml;
   var warn = [];
   var names = partners.map(function(o) {
     var out = rpIsOut(o);
@@ -6741,7 +6768,7 @@ function roomPartnerBadgeHtml(p) {
   var bg = warn.length ? '#ef9f27' : '#7e57c2';
   return '<div style="margin-top:3px"><span title="' + esc(warn.length ? warn.join('\n') : booked.length ? 'Zimmerpartner aus der Gruppenanmeldung' : 'Im selben Zimmer eingetragen (' + (p.room_number || '') + ')') + '" style="display:inline-block;background:' + bg
     + ';color:#fff;border-radius:10px;font-size:9px;padding:1px 6px;font-weight:700;white-space:normal;line-height:1.5">'
-    + (warn.length ? '⚠ ' : '') + '🛏 Zimmer mit: ' + names + '</span></div>';
+    + (warn.length ? '⚠ ' : '') + '🛏 Zimmer mit: ' + names + '</span></div>' + openHtml;
 }
 
 // Generisches Auswahl-Modal (Promise). items: [{id, label, sub, checked, warn}]
