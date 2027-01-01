@@ -554,7 +554,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" onclick="downloadParticipantTemplate()">⬇ CSV-Vorlage</button>
             <label class="btn" style="cursor:pointer">⬆ CSV importieren<input type="file" id="participantImportFile" accept=".csv" style="display:none" onchange="runParticipantImport(this)"></label>
-            <button class="btn" onclick="syncParticipantsFromPersons()">🔄 Sync Personen-DB</button>
+            <button class="btn" onclick="syncParticipantsFromPersons()" title="Fehlende Personen in die Datenbank schreiben und leere Felder der Teilnehmer ergänzen">🔄 Sync Personen-DB</button>
             <button class="btn" onclick="exportParticipantsExcel()">⬇ Excel Export</button>
             <button class="btn" onclick="printParticipants()">🖨 Liste drucken</button>
             <button class="btn" onclick="openGroupPass()" title="Gruppenanmeldungen öffnen und jedem Mitglied einzeln den Spielerpass schicken">👥 Gruppen</button>
@@ -20440,19 +20440,123 @@ async function runParticipantImport(input) {
   loadParticipants();
 }
 
-async function syncParticipantsFromPersons() {
+// Alle Zeilen laden (die Datenbank liefert höchstens 1000 pro Abfrage). Wirft bei Fehlern,
+// damit eine unvollständige Liste nie als "Person fehlt" gewertet wird.
+async function loadAllPersonRows() {
+  var all = [];
+  for (var from = 0; ; from += 1000) {
+    var r = await db.from('persons').select('*').order('id').range(from, from + 999);
+    if (r.error) throw r.error;
+    all = all.concat(r.data || []);
+    if ((r.data || []).length < 1000) return all;
+  }
+}
+function psEsid(v) { return String(v || '').trim().toUpperCase(); }
+function psName(p) { return (String(p.lastname || '').trim() + '|' + String(p.firstname || '').trim()).toLowerCase().replace(/\s+/g, ' '); }
+function psGender(v) { return /^(maennlich|männlich)$/i.test(String(v || '').trim()) ? 'Männlich' : /^weiblich$/i.test(String(v || '').trim()) ? 'Weiblich' : v || null; }
+
+// Teilnehmer, die in der Personendatenbank fehlen. kind: new = fehlt, esid = vorhanden, aber ohne ESID,
+// check = gleicher Name vorhanden, bitte prüfen
+function findMissingPersons(participants, persons) {
+  var byEsid = {}, byName = {}, seen = {}, out = [];
+  persons.forEach(function(x) {
+    if (psEsid(x.member_id)) byEsid[psEsid(x.member_id)] = x;
+    if (psName(x) !== '|') (byName[psName(x)] = byName[psName(x)] || []).push(x);
+  });
+  participants.forEach(function(p) {
+    var id = psEsid(p.member_id), nm = psName(p);
+    if (rpIsOut(p) || nm === '|' || (id && byEsid[id])) return;
+    var key = id || nm + '|' + (p.dob || '');
+    if (seen[key]) return; seen[key] = true;
+    var same = byName[nm] || [], exact = same.filter(function(x) { return p.dob && x.dob === p.dob; });
+    if (!id && (exact.length || same.some(function(x) { return !x.dob || !p.dob; }))) return;   // schon da, nur ohne ESID beim Teilnehmer
+    if (id && exact.length === 1 && !psEsid(exact[0].member_id)) out.push({ kind: 'esid', p: p, person: exact[0], note: 'Ist vorhanden, die ESID wird ergänzt' });
+    else if (same.length) out.push({ kind: 'check', p: p, note: 'Gleicher Name vorhanden: ' + same.slice(0, 2).map(function(x) { return (x.dob ? 'geb. ' + fmtDate(x.dob) : 'ohne Geburtsdatum') + ', ESID ' + (x.member_id || '–'); }).join(' / ') });
+    else out.push({ kind: 'new', p: p, note: '' });
+  });
+  var ord = { check: 0, esid: 1, new: 2 };
+  return out.sort(function(a, b) { return ord[a.kind] - ord[b.kind] || rpName(a.p).localeCompare(rpName(b.p), 'de'); });
+}
+function personRowFromParticipant(p, withHealth) {
+  var row = {};
+  ['lastname','firstname','country','dob','mobile','email','passport_id','national_id','wsf_spin','verein','bundesland','role','coach_name','coach_esid','photo_url']
+    .concat(withHealth ? ['emergency_name','emergency_phone','emergency_email','medical_allergies','medical_medications','medical_notes'] : [])
+    .forEach(function(f) { var v = p[f]; row[f] = typeof v === 'string' ? v.trim() || null : v || null; });
+  row.gender = psGender(p.gender); row.member_id = psEsid(p.member_id) || null;
+  return row;
+}
+
+var _missPersons = null;   // { list, participants, busy }
+function openMissingPersonsModal(list, participants) {
+  _missPersons = { list: list, participants: participants, busy: false };
+  var old = document.getElementById('missingPersonsModal'); if (old) old.remove();
+  var may = canWrite('persons'), m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'missingPersonsModal';
+  m.innerHTML = '<div class="modal" role="dialog" aria-label="Personen fehlen in der Datenbank" style="width:900px"><button class="modal-close" aria-label="Schließen" onclick="closeMissingPersons()">×</button>'
+    + '<h2 style="margin-bottom:6px">' + list.length + (list.length === 1 ? ' Teilnehmer fehlt' : ' Teilnehmer fehlen') + ' in der Personendatenbank</h2>'
+    + '<p style="font-size:13px;color:var(--text2);margin-bottom:12px">Möchtest du die Personen in die Datenbank schreiben? Übernommen wird nur, was angehakt ist.</p>'
+    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="mpAll" onchange="toggleMissingAll(this.checked)" /> Alle anhaken</label>'
+    + '<div class="table-wrap" style="max-height:46vh;overflow:auto"><table><thead><tr><th style="width:34px"></th><th>Name</th><th>Land</th><th>Geburtsdatum</th><th>ESID</th><th>Rolle</th><th>Hinweis</th></tr></thead><tbody>'
+    + list.map(function(x, i) {
+        var p = x.p;
+        return '<tr><td><input type="checkbox" class="mp-cb" data-i="' + i + '"' + (x.kind === 'check' ? '' : ' checked') + ' onchange="updateMissingCount()" aria-label="' + esc(rpName(p)) + ' übernehmen" /></td><td><strong>' + esc(rpName(p)) + '</strong></td><td>' + esc(p.country || '–') + '</td><td>' + (p.dob ? fmtDate(p.dob) : '–') + '</td><td style="font-size:12px">' + esc(p.member_id || 'offen') + '</td><td>' + esc(p.role || '–') + '</td><td style="font-size:12px;color:' + (x.kind === 'check' ? 'var(--amber)' : 'var(--text2)') + '">' + esc(x.note) + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+    + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:12px;cursor:pointer"><input type="checkbox" id="mpHealth" style="margin-top:2px;flex-shrink:0" /><span>Auch Notfallkontakt und Gesundheitsangaben übernehmen<br><span style="font-size:11px;color:var(--text2)">Sensible Daten. Nur anhaken, wenn du sie dauerhaft brauchst.</span></span></label>'
+    + (may ? '' : '<p style="font-size:13px;color:var(--red);margin-top:10px">Du hast keine Schreibberechtigung für die Personendatenbank.</p>')
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap"><button class="btn" onclick="skipMissingPersons()">Überspringen und weiter abgleichen</button><button class="btn primary" id="mpApply" onclick="saveMissingPersons()"></button></div></div>';
+  document.body.appendChild(m); updateMissingCount();
+}
+function closeMissingPersons() { if (_missPersons && _missPersons.busy) return; var m = document.getElementById('missingPersonsModal'); if (m) m.remove(); }
+function toggleMissingAll(on) { document.querySelectorAll('.mp-cb').forEach(function(c) { c.checked = on; }); updateMissingCount(); }
+function updateMissingCount() {
+  var n = document.querySelectorAll('.mp-cb:checked').length, b = document.getElementById('mpApply'), ok = n > 0 && canWrite('persons') && !_missPersons.busy;
+  b.disabled = !ok; b.style.opacity = ok ? '' : '.5'; b.textContent = n + (n === 1 ? ' Person' : ' Personen') + ' in die Datenbank schreiben';
+  document.getElementById('mpAll').checked = n > 0 && n === _missPersons.list.length;
+}
+function skipMissingPersons() { if (_missPersons.busy) return; closeMissingPersons(); syncParticipantsFromPersons(true); }
+async function saveMissingPersons() {
+  var st = _missPersons; if (st.busy || !canWrite('persons')) return;
+  var pick = Array.from(document.querySelectorAll('.mp-cb:checked')).map(function(c) { return st.list[+c.dataset.i]; }), health = document.getElementById('mpHealth').checked;
+  if (!pick.length) return;
+  st.busy = true; var b = document.getElementById('mpApply'); b.disabled = true; b.textContent = 'Speichere …';
+  var made = 0, added = 0, skipped = 0, errs = [];
+  try {
+    // Frisch nachsehen: wurde die Person inzwischen schon angelegt?
+    var now = {}; (await loadAllPersonRows()).forEach(function(x) { if (psEsid(x.member_id)) now[psEsid(x.member_id)] = true; });
+    for (var i = 0; i < pick.length; i++) {
+      var x = pick[i], id = psEsid(x.p.member_id), r;
+      if (id && now[id]) { skipped++; continue; }
+      if (x.kind === 'esid') r = await db.from('persons').update({ member_id: id, updated_at: new Date().toISOString() }).eq('id', x.person.id).select('id');
+      else r = await db.from('persons').insert(personRowFromParticipant(x.p, health)).select('id');
+      if (r.error || !(r.data || []).length) { errs.push(rpName(x.p) + ': ' + (r.error ? r.error.message : 'nicht gespeichert')); continue; }
+      if (id) now[id] = true;
+      if (x.kind === 'esid') added++; else made++;
+    }
+  } catch (e) { errs.push(e.message || String(e)); }
+  st.busy = false; closeMissingPersons();
+  var txt = [made ? made + ' neu angelegt' : '', added ? added + '× ESID ergänzt' : '', skipped ? skipped + ' waren schon vorhanden' : ''].filter(Boolean).join(' · ');
+  if (errs.length) alert((txt ? txt + '\n\n' : '') + 'Nicht gespeichert:\n' + errs.slice(0, 10).join('\n') + (errs.length > 10 ? '\n… und ' + (errs.length - 10) + ' weitere' : ''));
+  else await syncParticipantsFromPersons(true, '✅ Personendatenbank: ' + txt);
+}
+
+async function syncParticipantsFromPersons(skipMissing, doneText) {
   if (!currentEventId) { toast('Bitte zuerst ein Event aktivieren'); return; }
-  toast('Prüfe Teilnehmer gegen Personendatenbank…');
+  if (!doneText) toast('Prüfe Teilnehmer gegen Personendatenbank…');
 
-  // Load current participants with member_id
-  var ep = await db.from('participants').select('*').eq('event_id', currentEventId).not('member_id','is',null);
-  var participants = ep.data || [];
-  if (!participants.length) { toast('Keine Teilnehmer mit Member ID vorhanden'); return; }
+  var all, persons;
+  try { all = await loadAllEventRows('*'); persons = await loadAllPersonRows(); }
+  catch (e) { alert('Abgleich abgebrochen, die Daten konnten nicht vollständig geladen werden: ' + (e.message || e)); return; }
+  if (!all.length) { toast('Keine Teilnehmer vorhanden'); return; }
 
-  // Load all persons indexed by member_id
-  var pr = await db.from('persons').select('*');
+  // Schritt 1: Wer fehlt in der Personendatenbank?
+  if (skipMissing !== true) {
+    var missing = findMissingPersons(all, persons);
+    if (missing.length) { openMissingPersonsModal(missing, all); return; }
+  }
+
+  // Schritt 2: leere Felder beim Teilnehmer aus der Personendatenbank ergänzen
+  var participants = all.filter(function(p) { return psEsid(p.member_id); });
   var personsByMemberId = {};
-  (pr.data||[]).forEach(function(p){ if(p.member_id) personsByMemberId[p.member_id] = p; });
+  persons.forEach(function(p){ if (psEsid(p.member_id)) personsByMemberId[psEsid(p.member_id)] = p; });
 
   // Fields to sync from persons DB
   var syncFields = ['lastname','firstname','country','dob','gender','email','mobile',
@@ -20461,8 +20565,8 @@ async function syncParticipantsFromPersons() {
   var toUpdate = [];
 
   participants.forEach(function(part) {
-    var person = personsByMemberId[part.member_id];
-    if (!person) return; // not in persons DB - skip
+    var person = personsByMemberId[psEsid(part.member_id)];
+    if (!person) return; // in Schritt 1 behandelt oder übersprungen
 
     var updates = {};
     syncFields.forEach(function(f) {
@@ -20487,10 +20591,11 @@ async function syncParticipantsFromPersons() {
   });
 
   if (!toUpdate.length) {
-    toast('✅ Alle Teilnehmer sind aktuell – keine fehlenden Daten gefunden');
+    toast(doneText || (skipMissing === true ? '✅ Bei den Teilnehmern fehlen keine weiteren Daten' : '✅ Alle Teilnehmer sind in der Datenbank und aktuell'));
     return;
   }
 
+  if (doneText) toast(doneText);
   // Show sync preview modal
   openSyncPreviewModal(toUpdate);
 }
