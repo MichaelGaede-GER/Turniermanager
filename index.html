@@ -589,6 +589,12 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <option value="withdraw_pending">⚠️ Rückzug angefordert</option>
             <option value="withdrawn">🚫 Zurückgezogen</option>
           </select>
+          <select id="filterRoom" onchange="loadParticipants()" style="font-size:12px" title="Hotel gebucht: ist schon ein Zimmer zugeordnet?">
+            <option value="">Alle (Zimmer)</option>
+            <option value="open_self">🏨 Ohne Zimmer, online angemeldet</option>
+            <option value="open">🏨 Ohne Zimmer, alle</option>
+            <option value="done">🔑 Zimmer zugeordnet</option>
+          </select>
           <select id="filterCompanion" onchange="loadParticipants()" style="font-size:12px" title="Begleitperson der Spieler">
             <option value="">Alle (Begleitperson)</option>
             <option value="missing">Ohne Begleitperson</option>
@@ -6642,6 +6648,28 @@ function rpName(p) { return (p.lastname || '') + ', ' + (p.firstname || ''); }
 function rpDatesDiffer(a, b) { return (a.checkin || '') !== (b.checkin || '') || (a.checkout || '') !== (b.checkout || ''); }
 function rpDateStr(p) { return fmtDate(p.checkin) + ' – ' + fmtDate(p.checkout); }
 
+// Hotel gebucht (Package mit Nächten oder Zimmertyp/Warteliste gesetzt), nicht abgesagt?
+function hotelBooked(p) {
+  if (rpIsOut(p)) return false;
+  var pkg = (packagesData || []).find(function(x) { return x.code === p.package && (!x.event_id || !p.event_id || x.event_id === p.event_id); });
+  return !!(pkg && parseInt(pkg.nights, 10) >= 1) || !!RP_MAX[p.room_type] || p.room_type === 'Warteliste';
+}
+function hasRoomNumber(p) { return !!String(p.room_number || '').trim(); }
+function roomMissing(p) { return hotelBooked(p) && !hasRoomNumber(p); }
+function applyRoomFilter(rows) {
+  var f = (document.getElementById('filterRoom') || {}).value || '';
+  if (f === 'done') return rows.filter(function(p) { return !rpIsOut(p) && hasRoomNumber(p); });
+  if (f) return rows.filter(function(p) { return roomMissing(p) && (f !== 'open_self' || p.entry_source === 'self'); });
+  return rows;
+}
+// Badge in der Teilnehmerliste: Hotel gebucht, aber noch keine Zimmer-Nr. (Klick öffnet den Teilnehmer)
+function roomMissingBadgeHtml(p) {
+  if (!roomMissing(p)) return '';
+  var tip = 'Hotel gebucht, aber noch kein Zimmer zugeordnet' + (p.room_type ? ' · ' + p.room_type : '') + (p.checkin ? ' · ' + rpDateStr(p) : '') + ' – Klick zum Bearbeiten';
+  return '<div style="margin-top:3px"><span data-id="' + p.id + '" onclick="editEntry(this.dataset.id)" title="' + esc(tip) + '" style="display:inline-block;background:#d6336c;color:#fff;border-radius:10px;font-size:9px;padding:1px 6px;font-weight:700;line-height:1.5;cursor:pointer">🏨 Zimmer offen'
+    + (p.room_type === 'Warteliste' ? ' (Warteliste)' : '') + '</span></div>';
+}
+
 async function loadRoomPartnerData() {
   var cols = 'id,lastname,firstname,group_tp,memo,withdraw,confirm_status,checkin,checkout,hotel,room_type,room_number,package';
   var q = db.from('participants').select(cols + ',room_share_with');
@@ -7625,6 +7653,11 @@ async function loadParticipants() {
   else if (confFilter === 'mail_open') rows = rows.filter(function(p) { return !!p.confirm_mail_sent_at && !p.confirmed_at && confirmStatusOf(p) !== 'withdrawn'; });
   else if (confFilter) rows = rows.filter(function(p) { return confirmStatusOf(p) === confFilter; });
 
+  // Filter auf Zimmerzuordnung (nur Personen mit gebuchtem Hotel)
+  // Packages des gewählten Turniers werden für „Hotel gebucht" gebraucht
+  if (window._roomPkgEvent !== currentEventId) { try { await loadPackagesData(); window._roomPkgEvent = currentEventId; } catch (e) { console.warn('Packages', e); } }
+  rows = applyRoomFilter(rows);
+
   // Begleitperson: Stand je Spieler (Begleitpersonen separat laden, sie fehlen evtl. in der gefilterten Liste)
   try { await loadCompanionMap(); } catch (e) { console.warn('Begleitpersonen', e); }
   var compFilter = document.getElementById('filterCompanion') && document.getElementById('filterCompanion').value;
@@ -7658,7 +7691,9 @@ async function loadParticipants() {
 
   var unconfCount = rows.filter(function(p){ return confirmStatusOf(p) === 'unconfirmed'; }).length;
   var wdPendCount = rows.filter(function(p){ return confirmStatusOf(p) === 'withdraw_pending'; }).length;
+  var roomOpenCount = rows.filter(roomMissing).length;
   document.getElementById('partCount').textContent = rows.length + ' Eintraege'
+    + (roomOpenCount ? '  \u00b7  \ud83c\udfe8 ' + roomOpenCount + ' ohne Zimmer' : '')
     + (unconfCount ? '  \u00b7  \u23f3 ' + unconfCount + ' unbest\u00e4tigt' : '')
     + (wdPendCount ? '  \u00b7  \u26a0 ' + wdPendCount + ' R\u00fcckzug offen' : '');
   // Populate package filter from packagesData
@@ -7738,6 +7773,7 @@ async function loadParticipants() {
         + letterBadgeHtml(p)
         + confirmBadgeHtml(p)
         + confirmLinkBadgeHtml(p)
+        + roomMissingBadgeHtml(p)
         + roomPartnerBadgeHtml(p)
         + '</td>'
       + '<td>' + p.lastname + newImportBadgeHtml(p) + dupBadgeHtml(p) + '</td>'
@@ -18452,7 +18488,7 @@ async function printParticipants() {
   if (status) q = q.eq('payment_status', status);
   if (role) q = q.eq('role', role);
   var { data } = await q;
-  var rows = data || [];
+  var rows = applyRoomFilter(data || []);
   if (search) rows = rows.filter(function(p) {
     return (p.lastname+' '+p.firstname+' '+(p.country||'')+' '+(p.group_tp||'')+' '+(p.member_id||'')).toLowerCase().includes(search);
   });
