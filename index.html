@@ -111,6 +111,8 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 .status.pending{background:var(--amber-bg);color:var(--amber)}
 .status.cancel{background:var(--red-bg);color:var(--red)}
 .status.new{background:var(--bg2);color:var(--text2)}
+.status.over{background:var(--blue-bg);color:var(--blue-text)}
+#invoiceModal td input:not([type=checkbox]),#invoiceModal td select,#invParticipantSearch,#invGroupSelect{padding:6px 8px;border-radius:6px;border:1px solid var(--border2);background:var(--bg2);color:var(--text);font-family:inherit}
 
 /* FORM */
 .form-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -559,13 +561,14 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
             <button class="btn" onclick="openCompanions()" title="Spieler ohne Begleitperson finden und anschreiben">🧑‍🤝‍🧑 Begleitpersonen</button>
             <button class="btn" onclick="openMergeHistory()" title="Zusammengeführte Duplikate ansehen und rückgängig machen">🔀 Zusammenführungen</button>
             <button class="btn" onclick="bulkSetKostenlosUT()" title="Setzt bei allen Teilnehmern mit Package U oder T den Zahlungsstatus auf Kostenlos">🆓 U/T → Kostenlos</button>
+            <button class="btn" onclick="openPayStatusCheck()" title="Zeigt alle Teilnehmer, deren gespeicherter Zahlungsstatus nicht zu Gesamt und Erhalten passt. Geändert wird erst nach deiner Freigabe.">💶 Zahlungsstatus prüfen</button>
           </div>
         </div>
         <div id="participantImportResult" style="display:none;margin-bottom:12px;padding:12px 16px;background:var(--green-bg);border:1px solid var(--green);border-radius:8px;font-size:13px;color:var(--green)"></div>
         <div class="filter-bar">
           <input type="search" id="filterSearch" placeholder="Suche Name, Land, ID…" oninput="loadParticipants()" />
           <select id="filterAge" onchange="loadParticipants()"><option value="">Alle Events</option><option>GU11</option><option>GU13</option><option>GU15</option><option>GU17</option><option>GU19</option><option>BU11</option><option>BU13</option><option>BU15</option><option>BU17</option><option>BU19</option></select>
-          <select id="filterStatus" onchange="loadParticipants()"><option value="">Alle Status</option><option value="Pending">⏳ Pending</option><option>Bezahlt</option><option>Kostenlos</option><option>Ausstehend</option><option>Teilzahlung</option><option>Rückerstattung</option><option>Abgesagt</option><option>Neu</option></select>
+          <select id="filterStatus" onchange="loadParticipants()"><option value="">Alle Status</option><option value="__open__">💶 Mit offenem Betrag</option><option value="Pending">⏳ Pending</option><option>Bezahlt</option><option>Kostenlos</option><option>Ausstehend</option><option>Teilzahlung</option><option>Überzahlt</option><option>Rückerstattung</option><option>Abgesagt</option><option>Neu</option></select>
           <select id="filterMahnung" onchange="loadParticipants()" style="font-size:12px">
             <option value="">Alle Mahnstufen</option>
             <option value="1. Mahnung">1. Mahnung</option>
@@ -1246,10 +1249,12 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           <div class="card-header"><h3>Zahlung</h3></div>
           <div class="card-body">
             <div class="form-grid">
-              <div class="form-group"><label>Zahlungsstatus *</label>
-                <select id="f_payment_status" onchange="checkPaymentDateRequired()">
-                  <option value="Pending">⏳ Pending</option><option>Neu</option><option>Ausstehend</option><option>Bezahlt</option><option>Kostenlos</option><option>Teilzahlung</option><option>Rückerstattung</option>
+              <div class="form-group"><label>Zahlungsstatus</label>
+                <input type="hidden" id="f_payment_status" value="Ausstehend" />
+                <select id="f_payment_mode" onchange="onPaymentModeChange()">
+                  <option value="auto">Automatisch berechnen</option><option>Kostenlos</option><option value="Pending">⏳ Pending</option><option>Rückerstattung</option><option>Abgesagt</option>
                 </select>
+                <span style="font-size:11px;color:var(--text3)">Richtet sich nach Gesamt und Erhalten.</span>
               </div>
               <div class="form-group">
                 <label>Gesamt (€) <span style="font-size:11px;color:var(--text3)">(Package + Entry Fee + Meal + Letter + VISA Express)</span></label>
@@ -1257,7 +1262,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
               </div>
               <div class="form-group">
                 <label>Betrag erhalten (€)</label>
-                <input type="number" id="f_amount_received" placeholder="0.00" step="0.01" onchange="checkPaymentDateRequired()" />
+                <input type="number" id="f_amount_received" placeholder="0.00" step="0.01" oninput="syncPaymentStatus()" onchange="onAmountReceivedChange()" />
                 <button type="button" class="btn" style="margin-top:6px;font-size:11px;padding:4px 10px" onclick="fillFullPayment()">✅ Voll bezahlt (Gesamtbetrag + heute)</button>
               </div>
               <div class="form-group" id="paymentDateGroup">
@@ -1280,6 +1285,9 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
                   <input type="checkbox" id="f_travel_amount" style="width:18px;height:18px;cursor:pointer;accent-color:var(--blue)" />
                   <label for="f_travel_amount" style="font-size:13px;cursor:pointer;color:var(--text)">Ja, Betrag wird bei Anreise bezahlt</label>
                 </div>
+              </div>
+              <div class="form-group" style="grid-column:1/-1;order:-1">
+                <div id="paymentOverview"></div>
               </div>
               <div class="form-group" style="grid-column:1/-1">
                 <label>Übersicht Gesamtkosten</label>
@@ -2374,8 +2382,8 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
                 <label style="font-size:12px">Zahlungsstatus</label>
                 <select id="bc_payment" style="margin-top:4px">
                   <option value="">Alle</option>
-                  <option>Ausstehend</option><option>Teilzahlung</option>
-                  <option>Bezahlt</option><option>Kostenlos</option><option>Neu</option>
+                  <option value="__open__">Mit offenem Betrag</option><option>Ausstehend</option><option>Teilzahlung</option>
+                  <option>Bezahlt</option><option>Überzahlt</option><option>Kostenlos</option><option>Neu</option>
                 </select>
               </div>
               <div class="form-group" style="margin:0">
@@ -4257,7 +4265,7 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 </div>
 
 <div class="modal-overlay" id="invoiceModal">
-  <div class="modal" style="width:820px;max-width:95vw">
+  <div class="modal" style="width:1080px;max-width:95vw">
     <button class="modal-close" onclick="closeModal('invoiceModal')">×</button>
     <h2 id="invoiceModalTitle" style="margin-bottom:16px">Neue Rechnung</h2>
 
@@ -4295,14 +4303,21 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
         <button class="btn" onclick="addManualInvoiceLine()">+ Freie Position</button>
       </div>
 
-      <div class="table-wrap"><table>
-        <thead><tr><th>Beschreibung</th><th style="width:70px">Menge</th><th style="width:110px">Einzelpreis (€)</th><th style="width:110px">Summe (€)</th><th style="width:40px"></th></tr></thead>
-        <tbody id="invoiceItemsTable"><tr><td colspan="5" class="empty">Noch keine Positionen</td></tr></tbody>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding:12px 14px;background:var(--blue-bg);border-radius:var(--radius);margin-bottom:10px">
+        <div style="flex:1;min-width:240px"><div style="font-weight:600;font-size:13px">Was soll berechnet werden?</div>
+          <div style="font-size:12px;color:var(--text2)">Gilt für alle Teilnehmer. Einzelne kannst du in der Tabelle umstellen.</div></div>
+        <div style="display:flex;gap:4px">
+          <button type="button" class="btn" id="invModeOpen" onclick="setInvoiceMode('open')">Offener Betrag</button>
+          <button type="button" class="btn" id="invModeFull" onclick="setInvoiceMode('full')">Gesamtbetrag</button>
+        </div>
+      </div>
+
+      <div class="table-wrap"><table style="min-width:960px">
+        <thead><tr><th style="width:34px" title="Auf die Rechnung nehmen">✓</th><th>Beschreibung</th><th style="width:66px">Menge</th><th style="text-align:right">Gesamt</th><th style="text-align:right">Bezahlt</th><th style="text-align:right">Offen</th><th style="width:130px">Berechnen</th><th style="width:105px">Einzelpreis (€)</th><th style="text-align:right">Summe</th><th style="width:40px"></th></tr></thead>
+        <tbody id="invoiceItemsTable"><tr><td colspan="10" class="empty">Noch keine Positionen</td></tr></tbody>
       </table></div>
 
-      <div style="display:flex;justify-content:flex-end;margin-top:10px;font-size:15px;font-weight:700">
-        Gesamt: <span id="invoiceTotalDisplay" style="margin-left:8px">€ 0.00</span>
-      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px"><div id="invoiceTotals" style="display:grid;grid-template-columns:auto auto;gap:3px 24px;text-align:right;font-size:13px"></div></div>
     </div>
 
     <div class="form-group" style="margin-top:16px"><label>Notizen (intern, erscheint nicht auf PDF)</label>
@@ -5170,14 +5185,14 @@ async function loadBroadcastRecipients() {
   if (currentEventId) q = q.eq('event_id', currentEventId);
   if (role) q = q.eq('role', role);
   if (country) q = q.eq('country', country);
-  if (payment) q = q.eq('payment_status', payment);
   if (eventsCat) q = q.eq('events', eventsCat);
   if (pkg) q = q.eq('package', pkg);
   if (mahnstufe === 'Keine') q = q.or('mahnung.is.null,mahnung.eq.Keine');
   else if (mahnstufe) q = q.eq('mahnung', mahnstufe);
   q = q.order('lastname');
   var { data } = await q;
-  bcRecipients = (data||[]);
+  bcRecipients = (data||[]).map(payNorm);
+  if (payment) bcRecipients = bcRecipients.filter(function(p) { return payStatusMatch(p, payment); });
   document.getElementById('bc_count').textContent = bcRecipients.length;
   var tb = document.getElementById('bcTable');
   if (!bcRecipients.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">Keine Empfänger gefunden</td></tr>'; return; }
@@ -5322,12 +5337,12 @@ async function deleteBcTemplate() {
 }
 
 function buildWAMessage(p, template) {
-  var open = Math.max(0,(parseFloat(p.package_price)||0)-(parseFloat(p.amount_received)||0));
+  var open = payRest(p);
   return template
     .replace(/{name}/g, p.firstname + ' ' + p.lastname)
     .replace(/{country}/g, p.country||'')
     .replace(/{package}/g, p.package||'')
-    .replace(/{total}/g, (parseFloat(p.package_price)||0).toFixed(2))
+    .replace(/{total}/g, payTotal(p).toFixed(2))
     .replace(/{received}/g, (parseFloat(p.amount_received)||0).toFixed(2))
     .replace(/{open}/g, open.toFixed(2));
 }
@@ -6392,7 +6407,7 @@ async function loadDashboard() {
   if (currentEventId) dashQuery = dashQuery.eq('event_id', currentEventId);
   const { data: all } = await dashQuery;
   if (!all) return;
-  const active = all.filter(p => p.withdraw !== 'Ja' && p.withdraw !== true);
+  const active = all.filter(p => p.withdraw !== 'Ja' && p.withdraw !== true).map(payNorm);
   const withdrawn = all.filter(p => p.withdraw === 'Ja');
   const exemptEvents = ['Coach/Parent','Referee','Officials','Team'];
   const pending = active.filter(p => p.payment_status === 'Ausstehend' || p.payment_status === 'Neu');
@@ -6414,7 +6429,7 @@ async function loadDashboard() {
   // Outstanding = package_price total - received
   var totalInvoiced = active.reduce(function(s,p){ return s + (parseFloat(p.package_price)||0); }, 0);
   var totalOutstanding = Math.max(0, totalInvoiced - totalReceived);
-  var paidCount = active.filter(function(p){ return p.payment_status === 'Bezahlt' || p.payment_status === 'Vollständig' || p.payment_status === 'Kostenlos'; }).length;
+  var paidCount = active.filter(function(p){ return p.payment_status === 'Bezahlt' || p.payment_status === 'Überzahlt' || p.payment_status === 'Vollständig' || p.payment_status === 'Kostenlos'; }).length;
   var pendingCount = active.filter(function(p){ return p.payment_status === 'Ausstehend' || p.payment_status === 'Neu' || !p.payment_status; }).length;
 
   // Count players (paying roles) vs total
@@ -7129,8 +7144,7 @@ async function sendParticipantConfirmation(id, opts) {
 
   _sec('Payment');
   // Total: gespeicherten Wert nehmen; fehlt er oder ist er 0, aus allen Positionen summieren.
-  var _mailTotal = parseFloat(p.total) || 0;
-  if (_mailTotal <= 0) _mailTotal = computeParticipantTotal(p);
+  var _mailTotal = payTotal(p);
   _add('Total', _mailTotal.toFixed(2) + ' EUR');
 
   if (p.memo) { _sec('Additional Notes'); _s.push(p.memo); }
@@ -7599,6 +7613,14 @@ async function saveFederationRules() {
   toast('✅ Verbands-Zusatzmails gespeichert (' + rules.length + ' Regel' + (rules.length === 1 ? '' : 'n') + ')');
 }
 
+function sortByPayment(rows) {
+  var f = participantSortField, dir = participantSortDir === 'asc' ? 1 : -1;
+  if (f === 'total') return rows.slice().sort(function(a, b) { return (a.total - b.total) * dir; });
+  if (f === 'payment_status') return rows.slice().sort(function(a, b) {
+    return (String(a.payment_status || 'Neu').localeCompare(String(b.payment_status || 'Neu')) || (payRest(b) - payRest(a))) * dir;
+  });
+  return rows;
+}
 async function loadParticipants() {
   if (_federationRules === null) { try { await _loadFederationRules(); } catch (e) {} }
   const search = document.getElementById('filterSearch').value.toLowerCase();
@@ -7608,7 +7630,6 @@ async function loadParticipants() {
   let q = db.from('participants').select('*').order(participantSortField, { ascending: participantSortDir === 'asc', nullsFirst: false });
   if (currentEventId) q = q.eq('event_id', currentEventId);
   if (age) q = q.eq('events', age);
-  if (status) q = q.eq('payment_status', status);
   if (role) q = q.eq('role', role);
   const mahnung = document.getElementById('filterMahnung') && document.getElementById('filterMahnung').value;
   if (mahnung) q = q.eq('mahnung', mahnung);
@@ -7626,6 +7647,10 @@ async function loadParticipants() {
   } else {
     var rows = qResult.data || [];
   }
+  // Gesamt und Status gelten wie berechnet; gefiltert und sortiert wird nach dem, was in der Liste steht
+  rows = rows.map(payNorm);
+  if (status) rows = rows.filter(function(p) { return payStatusMatch(p, status); });
+  rows = sortByPayment(rows);
   if (search) rows = rows.filter(function(p) {
     return (p.lastname+' '+p.firstname+' '+(p.country||'')+' '+(p.group_tp||'')+' '+(p.member_id||'')).toLowerCase().includes(search);
   });
@@ -7719,8 +7744,7 @@ async function loadParticipants() {
     var ageBadge = (_pAge !== null)
       ? ' <span style="color:var(--text3);font-size:10px;white-space:nowrap" title="Alter am letzten Turniertag">· ' + _pAge + ' J.</span>'
       : '';
-    var pStatus = getDisplayPaymentStatus(p);
-    var sb = '<span class="status ' + statusClass(pStatus) + '">' + (pStatus||'Neu') + '</span>';
+    var sb = payCellHtml(p);
     // Icons in order: Package(badge) · Meal · Hotel · Ankunft · Abflug
     var icons = [];
     if (p.meal_plus === 'Ja') icons.push('🍽');
@@ -7747,7 +7771,7 @@ async function loadParticipants() {
     return '<tr' + confirmRowAttr(p) + '>'
 + '<td style="white-space:nowrap">'
         + eb + ' ' + confBtn + ' ' + vb + ' ' + certBtn + ' ' + sendBtns
-        + (p.payment_status !== 'Bezahlt' && p.payment_status !== 'Kostenlos' && p.payment_status !== 'Pending'
+        + (p.payment_status !== 'Bezahlt' && p.payment_status !== 'Überzahlt' && p.payment_status !== 'Kostenlos' && p.payment_status !== 'Pending'
            ? ' <button class="btn" style="font-size:11px;padding:3px 6px" data-id="'+p.id+'" onclick="openPaymentEmail(this.dataset.id)">✉</button>'
            : '')
         + (p.mobile ? ' <button class="btn" style="font-size:11px;padding:3px 6px;background:#25D366;color:#fff;border-color:#25D366" data-mobile="'+p.mobile+'" data-name="'+p.firstname+' '+p.lastname+'" onclick="openWhatsAppDirect(this.dataset.mobile, this.dataset.name)" title="WhatsApp">💬</button>' : '')
@@ -8019,6 +8043,7 @@ function clearForm() {
   const twBadge = document.getElementById('tournamentWithdrawSourceBadge'); if (twBadge) twBadge.style.display = 'none';
   { const mci = document.getElementById('mealCheckinInfo'); if (mci) mci.innerHTML = '– kein Teilnehmer geladen –'; }
   ['cl_fullname','cl_dob','cl_place_of_birth','cl_passport','cl_date_of_issue','cl_date_of_expiry','f_confirmation_letter_price'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
+  if (typeof initPaymentForm === 'function') initPaymentForm(null);
   deleteEntryPassportDoc();
   var clTypeEl = document.getElementById('f_confirmation_letter_type'); if (clTypeEl) { clTypeEl.value=''; clTypeEl.removeAttribute('data-pending-value'); }
 }
@@ -8274,6 +8299,8 @@ async function editEntry(id) {
   // der Teilnehmer selbst noch keine Auswahl hat (z.B. aeltere Online-Anmeldungen).
   applyPackageMealDefaults(p, false);
   updateMealFee();
+  calcTotal();
+  initPaymentForm(p);
 }
 
 async function saveEntry() {
@@ -8311,6 +8338,7 @@ async function saveEntry() {
 
   var isWithdrawnSave = document.getElementById('f_withdraw')?.checked;
   var withdrawDateValSave = v('withdraw_date');
+  calcTotal();
   var computedPaymentStatus = ['U','T'].includes(v('package')) ? 'Kostenlos' : v('payment_status');
   // Teilnehmer im Event "OFFICIAL" (Alterskategorie-Feld) sind kostenlos gemeldet — Zahlungsstatus
   // wird automatisch auf "Kostenlos" gesetzt, und falls noch kein Zahlungsdatum eingetragen ist,
@@ -9086,7 +9114,7 @@ async function loadHotel() {
   if (currentEventId) q = q.eq('event_id', currentEventId);
   if (filter) q = q.eq('room_type', filter);
   const { data } = await q;
-  const all = data || [];
+  const all = (data || []).map(payNorm);
   // Count unique room numbers per type (most accurate)
   var singleRooms = new Set(all.filter(p=>p.room_type==='Einzelzimmer'&&p.room_number).map(p=>p.room_number)).size;
   var doubleRooms = new Set(all.filter(p=>p.room_type==='Doppelzimmer'&&p.room_number).map(p=>p.room_number)).size;
@@ -9124,7 +9152,8 @@ async function loadHotel() {
 // PAYMENTS
 // ============ RECHNUNGEN / INVOICES ============
 var currentInvoiceId = null;
-var currentInvoiceItems = []; // {description, participant_id, quantity, unit_price}
+var currentInvoiceItems = []; // {description, participant_id, quantity, unit_price, gross, paid, mode}
+var currentInvoiceMode = 'open'; // 'open' = offener Betrag, 'full' = Gesamtbetrag
 
 function invoiceStatusBadgeClass(status) {
   if (status === 'Bezahlt') return 'paid';
@@ -10723,6 +10752,7 @@ async function populateInvoiceGroupSelect() {
 async function openInvoiceModal(id) {
   currentInvoiceId = id;
   currentInvoiceItems = [];
+  currentInvoiceMode = 'open'; // Voreinstellung: nur der offene Betrag
   document.getElementById('invParticipantSearch').value = '';
   document.getElementById('invParticipantResults').style.display = 'none';
   await populateInvoiceGroupSelect();
@@ -10740,7 +10770,9 @@ async function openInvoiceModal(id) {
     document.getElementById('inv_recipient_address').value = inv.recipient_address || '';
     document.getElementById('inv_recipient_email').value = inv.recipient_email || '';
     document.getElementById('inv_notes').value = inv.notes || '';
-    currentInvoiceItems = Array.isArray(inv.items) ? inv.items.slice() : [];
+    currentInvoiceItems = Array.isArray(inv.items) ? inv.items.map(function(i) { return Object.assign({}, i); }) : [];
+    var _im = currentInvoiceItems.filter(invIsPerson);
+    if (_im.length && _im.every(function(i) { return i.mode === 'full'; })) currentInvoiceMode = 'full';
   } else {
     document.getElementById('invoiceModalTitle').textContent = 'Neue Rechnung';
     document.getElementById('inv_number').value = await generateNextInvoiceNumber();
@@ -10756,23 +10788,63 @@ async function openInvoiceModal(id) {
   document.getElementById('invoiceModal').classList.add('open');
 }
 
-var invSearchDebounce = null;
+// Teilnehmer-Positionen merken sich Gesamt (gross) und Bezahlt (paid) zum Zeitpunkt der Rechnung.
+// Ältere Rechnungen haben diese Felder nicht und bleiben unverändert.
+function invIsPerson(i) { return !!i.participant_id && i.gross !== undefined && i.gross !== null; }
+function invOpen(i) { return Math.max(0, payNum(payNum(i.gross) - payNum(i.paid))); }
+function invFullyPaid(i) { return invIsPerson(i) && payNum(i.gross) > 0 && invOpen(i) < 0.005; }
+function invLine(i) { return payNum((parseFloat(i.quantity) || 0) * (parseFloat(i.unit_price) || 0)); }
+// Bereits bezahlter Teil, der auf dieser Rechnung abgezogen wird
+function invDeduct(i) { return invIsPerson(i) && i.mode === 'open' ? payNum(Math.min(payNum(i.paid), payNum(i.gross)) * (parseFloat(i.quantity) || 0)) : 0; }
+function invSums(items) {
+  var due = 0, ded = 0;
+  items.forEach(function(i) { if (!i.skip) { due += invLine(i); ded += invDeduct(i); } });
+  return { due: payNum(due), deducted: payNum(ded), gross: payNum(due + ded) };
+}
+function invApplyMode(i, mode) {
+  i.mode = mode;
+  i.unit_price = mode === 'open' ? invOpen(i) : payNum(i.gross);
+  if (mode === 'full') { if (i.autoSkip) { i.skip = false; } }
+  else if (i.autoSkip) i.skip = true;
+}
+function setInvoiceMode(mode) {
+  currentInvoiceMode = mode;
+  currentInvoiceItems.filter(invIsPerson).forEach(function(i) { invApplyMode(i, mode); });
+  renderInvoiceItemsTable();
+}
+// Aus einer Gruppe kommen voll bezahlte Teilnehmer mit, sind aber nicht angehakt.
+// Wer einzeln ausgewählt wird, ist immer angehakt.
+function invItemFromParticipant(p, fromGroup) {
+  var item = {
+    description: p.lastname + ', ' + p.firstname + (p.package ? ' — Package ' + p.package : ''),
+    participant_id: p.id, quantity: 1, gross: payTotal(p), paid: payNum(p.amount_received), skip: false
+  };
+  item.warn = p.payment_status === 'Bezahlt' && payNum(p.amount_received) <= 0 && item.gross > 0 ? 'Steht auf „Bezahlt“, aber kein Betrag erfasst' : '';
+  item.autoSkip = !!fromGroup && invFullyPaid(item);
+  invApplyMode(item, currentInvoiceMode);
+  return item;
+}
+
+var invSearchDebounce = null, invSearchHits = [];
 function searchInvoiceParticipants(query) {
   clearTimeout(invSearchDebounce);
   var box = document.getElementById('invParticipantResults');
   if (!query || query.trim().length < 2) { box.style.display = 'none'; return; }
   invSearchDebounce = setTimeout(async function() {
-    var q = db.from('participants').select('id,firstname,lastname,member_id,package,package_price,entry_fee,total')
+    var q = db.from('participants').select('*')
       .or('firstname.ilike.%'+query+'%,lastname.ilike.%'+query+'%,member_id.ilike.%'+query+'%');
     if (currentEventId) q = q.eq('event_id', currentEventId);
     var r = await q.limit(15);
-    var results = r.data || [];
-    if (!results.length) { box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text3)">Keine Treffer</div>'; box.style.display='block'; return; }
-    box.innerHTML = results.map(function(p) {
+    invSearchHits = r.data || [];
+    if (!invSearchHits.length) { box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text3)">Keine Treffer</div>'; box.style.display='block'; return; }
+    box.innerHTML = invSearchHits.map(function(p, i) {
+      var st = getDisplayPaymentStatus(p), rest = payRest(p);
       return '<div style="padding:8px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--border)" '
         + 'onmouseover="this.style.background=\'var(--bg2)\'" onmouseout="this.style.background=\'\'" '
-        + 'onclick=\'addParticipantToInvoice('+JSON.stringify(p).replace(/'/g,"&#39;")+')\'>'
-        + '<strong>'+p.lastname+', '+p.firstname+'</strong> <span style="color:var(--text3)">('+(p.member_id||'–')+')</span>'
+        + 'onclick="addParticipantToInvoice(invSearchHits['+i+'])">'
+        + '<strong>'+esc(p.lastname+', '+p.firstname)+'</strong> <span style="color:var(--text3)">('+esc(p.member_id||'–')+')</span>'
+        + (p.withdraw === 'Ja' ? ' <span class="status cancel">abgemeldet</span>' : '')
+        + '<div style="font-size:11px;color:var(--text2)">' + esc(st || 'Neu') + ' · ' + (rest > 0.005 ? fmt(rest) + ' offen' : 'nichts offen') + '</div>'
         + '</div>';
     }).join('');
     box.style.display = 'block';
@@ -10780,15 +10852,14 @@ function searchInvoiceParticipants(query) {
 }
 
 function addParticipantToInvoice(p) {
-  var amount = parseFloat(p.total) || (parseFloat(p.package_price)||0);
-  currentInvoiceItems.push({
-    description: p.lastname + ', ' + p.firstname + (p.package ? ' — Package ' + p.package : ''),
-    participant_id: p.id,
-    quantity: 1,
-    unit_price: amount
-  });
   document.getElementById('invParticipantSearch').value = '';
   document.getElementById('invParticipantResults').style.display = 'none';
+  if (!p) return;
+  var old = currentInvoiceItems.find(function(i) { return i.participant_id === p.id; });
+  if (old) {
+    if (!old.skip) { toast('Steht schon auf der Rechnung'); return; }
+    old.skip = false; old.autoSkip = false;
+  } else currentInvoiceItems.push(invItemFromParticipant(p, false));
   renderInvoiceItemsTable();
 }
 
@@ -10796,24 +10867,22 @@ async function addGroupToInvoice() {
   var sel = document.getElementById('invGroupSelect');
   var groupCode = sel && sel.value;
   if (!groupCode) { toast('Bitte eine Gruppe auswählen'); return; }
-  var q = db.from('participants').select('id,firstname,lastname,member_id,package,package_price,entry_fee,total').eq('group_tp', groupCode);
+  var q = db.from('participants').select('*').eq('group_tp', groupCode).order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   var r = await q;
+  if (r.error) { toast('Fehler: ' + r.error.message); return; }
   var already = currentInvoiceItems.map(function(i){ return i.participant_id; });
-  var added = 0;
+  var added = 0, gone = 0, paid = 0;
   (r.data||[]).forEach(function(p) {
     if (already.indexOf(p.id) >= 0) return; // avoid duplicates
-    var amount = parseFloat(p.total) || (parseFloat(p.package_price)||0);
-    currentInvoiceItems.push({
-      description: p.lastname + ', ' + p.firstname + (p.package ? ' — Package ' + p.package : ''),
-      participant_id: p.id,
-      quantity: 1,
-      unit_price: amount
-    });
+    if (p.withdraw === 'Ja') { gone++; return; } // Abgemeldete weglassen
+    var item = invItemFromParticipant(p, true);
+    if (item.skip) paid++;
+    currentInvoiceItems.push(item);
     added++;
   });
   renderInvoiceItemsTable();
-  toast(added + ' Teilnehmer aus Gruppe "' + groupCode + '" hinzugefügt');
+  toast(added + ' Teilnehmer aus Gruppe "' + groupCode + '" hinzugefügt' + (paid ? ', ' + paid + ' davon voll bezahlt' : '') + (gone ? ', ' + gone + ' abgemeldet und weggelassen' : ''));
 }
 
 function addManualInvoiceLine() {
@@ -10826,41 +10895,86 @@ function removeInvoiceItem(idx) {
   renderInvoiceItemsTable();
 }
 
-function updateInvoiceItemField(idx, field, value) {
-  if (field === 'quantity' || field === 'unit_price') {
-    currentInvoiceItems[idx][field] = parseFloat(value) || 0;
-  } else {
-    currentInvoiceItems[idx][field] = value;
-  }
-  renderInvoiceItemsTable(true); // preserve focus while typing
+function toggleInvoiceItem(idx, on) {
+  currentInvoiceItems[idx].skip = !on;
+  currentInvoiceItems[idx].autoSkip = false;
+  renderInvoiceItemsTable();
+}
+function setInvoiceItemMode(idx, mode) {
+  var i = currentInvoiceItems[idx];
+  if (mode === 'custom') i.mode = 'custom'; else invApplyMode(i, mode);
+  renderInvoiceItemsTable();
 }
 
-function renderInvoiceItemsTable(skipRebuildInputs) {
+// Beim Tippen nur Summen aktualisieren, damit der Cursor im Feld bleibt
+function updateInvoiceItemField(idx, field, value) {
+  var i = currentInvoiceItems[idx];
+  if (field === 'quantity' || field === 'unit_price') {
+    i[field] = parseFloat(value) || 0;
+    if (field === 'unit_price' && invIsPerson(i)) {
+      i.mode = 'custom';
+      var ms = document.getElementById('invItemMode' + idx);
+      if (ms) { if (!ms.querySelector('[value=custom]')) ms.insertAdjacentHTML('beforeend', '<option value="custom">Eigener Betrag</option>'); ms.value = 'custom'; }
+    }
+    var cell = document.getElementById('invItemSum' + idx);
+    if (cell) cell.textContent = i.skip ? '–' : fmt(invLine(i));
+  } else {
+    i[field] = value;
+  }
+  renderInvoiceTotals();
+}
+
+function renderInvoiceTotals() {
+  var s = invSums(currentInvoiceItems), box = document.getElementById('invoiceTotals');
+  box.innerHTML = (s.deducted > 0 ? '<span style="color:var(--text2)">Summe Positionen</span><span>' + fmt(s.gross) + '</span>'
+      + '<span style="color:var(--text2)">Abzüglich bereits bezahlt</span><span style="color:var(--green)">− ' + fmt(s.deducted) + '</span>' : '')
+    + '<strong style="font-size:15px">Rechnungsbetrag</strong><strong style="font-size:15px" id="invoiceTotalDisplay">' + fmt(s.due) + '</strong>';
+  var persons = currentInvoiceItems.filter(invIsPerson);
+  ['open', 'full'].forEach(function(m) {
+    var on = persons.length ? persons.every(function(i) { return i.mode === m; }) : currentInvoiceMode === m;
+    var b = document.getElementById(m === 'open' ? 'invModeOpen' : 'invModeFull');
+    b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+function renderInvoiceItemsTable() {
   var tb = document.getElementById('invoiceItemsTable');
   if (!currentInvoiceItems.length) {
-    tb.innerHTML = '<tr><td colspan="5" class="empty">Noch keine Positionen</td></tr>';
+    tb.innerHTML = '<tr><td colspan="10" class="empty">Noch keine Positionen</td></tr>';
   } else {
+    var num = 'style="text-align:right;white-space:nowrap;font-size:12px"';
     tb.innerHTML = currentInvoiceItems.map(function(item, idx) {
-      var lineTotal = (parseFloat(item.quantity)||0) * (parseFloat(item.unit_price)||0);
-      return '<tr>'
-        + '<td><input type="text" value="'+(item.description||'').replace(/"/g,'&quot;')+'" oninput="updateInvoiceItemField('+idx+',\'description\',this.value)" style="width:100%;font-size:12px" /></td>'
+      var person = invIsPerson(item), full = invFullyPaid(item);
+      var hint = full ? (item.skip ? 'Voll bezahlt, nicht auf der Rechnung' : 'Voll bezahlt') : (item.skip ? 'Nicht auf der Rechnung' : (item.warn || ''));
+      var opt = function(v, l) { return '<option value="' + v + '"' + (item.mode === v ? ' selected' : '') + '>' + l + '</option>'; };
+      return '<tr' + (item.skip ? ' style="opacity:.6"' : '') + '>'
+        + '<td><input type="checkbox" ' + (item.skip ? '' : 'checked ') + 'onchange="toggleInvoiceItem('+idx+',this.checked)" aria-label="Auf die Rechnung nehmen" style="width:16px;height:16px;cursor:pointer" /></td>'
+        + '<td style="min-width:220px"><input type="text" value="'+esc(item.description||'')+'" oninput="updateInvoiceItemField('+idx+',\'description\',this.value)" style="width:100%;font-size:12px" />'
+          + (hint ? '<div style="font-size:11px;color:' + (full ? 'var(--green)' : item.warn ? 'var(--amber)' : 'var(--text2)') + ';margin-top:2px">' + hint + '</div>' : '') + '</td>'
         + '<td><input type="number" min="0" step="1" value="'+(item.quantity!=null?item.quantity:1)+'" oninput="updateInvoiceItemField('+idx+',\'quantity\',this.value)" style="width:100%;font-size:12px" /></td>'
+        + '<td '+num+'>' + (person ? fmt(item.gross) : '–') + '</td>'
+        + '<td '+num+'>' + (person && payNum(item.paid) > 0 ? '<span style="color:var(--green)">' + fmt(item.paid) + '</span>' : '–') + '</td>'
+        + '<td '+num+'>' + (person ? fmt(invOpen(item)) : '–') + '</td>'
+        + '<td>' + (person ? '<select id="invItemMode'+idx+'" onchange="setInvoiceItemMode('+idx+',this.value)" aria-label="Was berechnen" style="width:100%;font-size:12px">' + opt('open', 'Offen') + opt('full', 'Gesamt') + (item.mode === 'custom' ? opt('custom', 'Eigener Betrag') : '') + '</select>' : '') + '</td>'
         + '<td><input type="number" min="0" step="0.01" value="'+(item.unit_price!=null?item.unit_price:0)+'" oninput="updateInvoiceItemField('+idx+',\'unit_price\',this.value)" style="width:100%;font-size:12px" /></td>'
-        + '<td style="font-size:13px;font-weight:600">€ '+lineTotal.toFixed(2)+'</td>'
-        + '<td><button onclick="removeInvoiceItem('+idx+')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:16px" title="Entfernen">×</button></td>'
+        + '<td id="invItemSum'+idx+'" style="font-size:13px;font-weight:600;text-align:right;white-space:nowrap">' + (item.skip ? '–' : fmt(invLine(item))) + '</td>'
+        + '<td><button onclick="removeInvoiceItem('+idx+')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:16px" title="Entfernen" aria-label="Entfernen">×</button></td>'
         + '</tr>';
     }).join('');
   }
-  var total = currentInvoiceItems.reduce(function(s,item){ return s + (parseFloat(item.quantity)||0) * (parseFloat(item.unit_price)||0); }, 0);
-  document.getElementById('invoiceTotalDisplay').textContent = '€ ' + total.toFixed(2);
+  renderInvoiceTotals();
 }
 
 async function saveInvoice() {
   var recipientName = document.getElementById('inv_recipient_name').value.trim();
   if (!recipientName) { toast('⚠️ Bitte einen Empfänger eintragen'); return; }
-  if (!currentInvoiceItems.length) { toast('⚠️ Bitte mindestens eine Position hinzufügen'); return; }
+  // Nur angehakte Positionen kommen auf die Rechnung
+  var saveItems = currentInvoiceItems.filter(function(i) { return !i.skip; }).map(function(i) {
+    var o = Object.assign({}, i); delete o.skip; delete o.autoSkip; delete o.warn; return o;
+  });
+  if (!saveItems.length) { toast('⚠️ Bitte mindestens eine Position auf die Rechnung nehmen'); return; }
 
-  var total = currentInvoiceItems.reduce(function(s,item){ return s + (parseFloat(item.quantity)||0) * (parseFloat(item.unit_price)||0); }, 0);
+  var total = invSums(saveItems).due;
   var row = {
     event_id: currentEventId || null,
     invoice_number: document.getElementById('inv_number').value,
@@ -10871,7 +10985,7 @@ async function saveInvoice() {
     recipient_address: document.getElementById('inv_recipient_address').value || null,
     recipient_email: document.getElementById('inv_recipient_email').value || null,
     notes: document.getElementById('inv_notes').value || null,
-    items: currentInvoiceItems,
+    items: saveItems,
     total: total,
     updated_at: new Date().toISOString()
   };
@@ -10897,13 +11011,22 @@ async function printInvoicePDF(id) {
     var evR = await db.from('events').select('name,location').eq('id', currentEventId).single();
     if (evR.data) evName = evR.data.name;
   }
+  // Mit Anzahlungen: Gesamt, bereits bezahlt und offen zeigen. Sonst wie bisher.
+  var sums = invSums(inv.items||[]), withPaid = sums.deducted > 0;
+  var eur = function(n) { return '€ ' + payNum(n).toFixed(2); };
+  var td = function(v, align) { return '<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:' + (align||'right') + '">' + v + '</td>'; };
   var itemsRows = (inv.items||[]).map(function(item) {
-    var lineTotal = (parseFloat(item.quantity)||0) * (parseFloat(item.unit_price)||0);
-    return '<tr><td style="padding:6px 8px;border-bottom:1px solid #eee">'+(item.description||'')+'</td>'
-      + '<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:center">'+(item.quantity||1)+'</td>'
-      + '<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">€ '+parseFloat(item.unit_price||0).toFixed(2)+'</td>'
-      + '<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">€ '+lineTotal.toFixed(2)+'</td></tr>';
+    var due = invLine(item), ded = invDeduct(item);
+    return '<tr>' + td(esc(item.description||''), 'left') + td(item.quantity != null ? item.quantity : 1, 'center')
+      + (withPaid ? td(eur(due + ded)) + td(ded > 0 ? '− ' + eur(ded) : '–') : td(eur(item.unit_price)))
+      + td(eur(due)) + '</tr>';
   }).join('');
+  var th = function(l) { return '<th style="text-align:right">' + l + '</th>'; };
+  var headCols = withPaid ? th('Gesamt') + th('Bezahlt') + th('Offen') : th('Einzelpreis') + th('Summe');
+  var footPre = withPaid
+    ? '<tr><td colspan="4" style="text-align:right;padding:10px 8px 2px">Summe</td><td style="text-align:right;padding:10px 8px 2px">' + eur(sums.gross) + '</td></tr>'
+      + '<tr><td colspan="4" style="text-align:right;padding:2px 8px 10px">Abzüglich bereits bezahlt</td><td style="text-align:right;padding:2px 8px 10px;white-space:nowrap">− ' + eur(sums.deducted) + '</td></tr>'
+    : '';
 
   var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + inv.invoice_number + '</title>'
     + '<style>body{font-family:Arial,sans-serif;color:#222;padding:40px;max-width:800px;margin:auto}'
@@ -10920,9 +11043,9 @@ async function printInvoicePDF(id) {
     + '<div style="margin-bottom:20px"><strong>' + inv.recipient_name + '</strong><br>'
     + (inv.recipient_address ? inv.recipient_address.replace(/\n/g,'<br>') : '')
     + (inv.recipient_email ? '<br>' + inv.recipient_email : '') + '</div>'
-    + '<table><thead><tr><th>Beschreibung</th><th style="text-align:center">Menge</th><th style="text-align:right">Einzelpreis</th><th style="text-align:right">Summe</th></tr></thead>'
+    + '<table><thead><tr><th>Beschreibung</th><th style="text-align:center">Menge</th>' + headCols + '</tr></thead>'
     + '<tbody>' + itemsRows + '</tbody>'
-    + '<tfoot><tr class="totalRow"><td colspan="3" style="text-align:right;padding-right:8px">Gesamt</td><td style="text-align:right">€ '+parseFloat(inv.total||0).toFixed(2)+'</td></tr></tfoot>'
+    + '<tfoot>' + footPre + '<tr class="totalRow"><td colspan="' + (withPaid ? 4 : 3) + '" style="text-align:right;padding-right:8px">' + (withPaid ? 'Zu zahlen' : 'Gesamt') + '</td><td style="text-align:right;padding-right:8px;white-space:nowrap">€ '+parseFloat(inv.total||0).toFixed(2)+'</td></tr></tfoot>'
     + '</table></body></html>';
 
   var w = window.open('', '_blank');
@@ -11152,7 +11275,7 @@ async function loadPayments() {
   let q = db.from('participants').select('*').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   const { data } = await q;
-  const all = (data||[]).filter(p => p.withdraw !== 'Ja');
+  const all = (data||[]).filter(p => p.withdraw !== 'Ja').map(payNorm);
   payQuickCache = all;
   const received = all.reduce((s,p)=>s+(parseFloat(p.amount_received)||0),0);
   // Vorher wurde hier package_price verwendet, in der Tabellenspalte "Offen"
@@ -11731,7 +11854,7 @@ async function exportHotelPDF() {
         + td(p.email)
         + td(fmtDate(p.checkin))
         + td(fmtDate(p.checkout))
-        + td(p.payment_status)
+        + td(getDisplayPaymentStatus(p))
         + td(p.package)
         + '</tr>';
     });
@@ -11877,7 +12000,7 @@ async function exportWithdrawPDF() {
   if (!data || !data.length) { toast('Keine Absagen vorhanden'); return; }
   printTable('Withdraw-Liste – MG Sports Event 2026',
     ['Nachname','Vorname','Land','Package','Withdraw-Datum','Bezahlt (€)','Zahlungsstatus','Memo'],
-    data.map(p => [p.lastname,p.firstname,p.country||'–',p.package||'–',fmtDate(p.withdraw_date),fmt(p.amount_received),p.payment_status||'–',p.memo||'–'])
+    data.map(p => [p.lastname,p.firstname,p.country||'–',p.package||'–',fmtDate(p.withdraw_date),fmt(p.amount_received),getDisplayPaymentStatus(p)||'–',p.memo||'–'])
   );
 }
 
@@ -11887,7 +12010,7 @@ async function getVisaExpressData() {
   var q = db.from('participants').select('*').ilike('confirmation_letter_type', '%express%').neq('withdraw','Ja').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   var r = await q;
-  return r.data || [];
+  return (r.data || []).map(payNorm);
 }
 
 async function exportVisaExpressPDF() {
@@ -12008,7 +12131,7 @@ async function printGroupedTable(title, groups) {
 function showSqlModal() { document.getElementById('sqlCode').value = '-- Run setup SQL'; document.getElementById('sqlModal').classList.add('open'); }
 function copySql() { navigator.clipboard.writeText(document.getElementById('sqlCode').value); toast('SQL kopiert!'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-function statusClass(s) { if (!s) return 'new'; var m={Bezahlt:'paid',Kostenlos:'paid',Ausstehend:'pending',Teilzahlung:'pending',Rückerstattung:'pending',Neu:'new',Abgesagt:'cancel',Pending:'partial'}; return m[s]||'new'; }
+function statusClass(s) { if (!s) return 'new'; var m={Bezahlt:'paid',Kostenlos:'paid',Ausstehend:'pending',Teilzahlung:'pending',Rückerstattung:'pending',Neu:'new',Abgesagt:'cancel',Pending:'partial','Überzahlt':'over'}; return m[s]||'new'; }
 function fmt(v) { return (parseFloat(v)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' \u20ac'; }
 function fmtK(v) { var n=parseFloat(v)||0; return n.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
 function fmtDate(d) { if (!d) return '-'; try { return new Date(d).toLocaleDateString('de-DE'); } catch(e) { return d; } }
@@ -12233,7 +12356,183 @@ function getDisplayPaymentStatus(p) {
     var computed = computeWithdrawPaymentStatus(new Date(p.withdraw_date), p.amount_received);
     if (computed) return computed;
   }
-  return p ? p.payment_status : null;
+  if (!p) return null;
+  if (p.withdraw === 'Ja' || PAY_FIXED_STATUS.indexOf(p.payment_status) >= 0) return p.payment_status;
+  return autoPayStatus(p.payment_status, payTotal(p), p.amount_received);
+}
+
+// ===================== ZAHLUNGSSTATUS (eine Berechnung für alle Stellen) =====================
+// Diese Status werden bewusst gesetzt und nie automatisch überschrieben.
+var PAY_FIXED_STATUS = ['Kostenlos', 'Pending', 'Rückerstattung', 'Abgesagt'];
+function payNum(v) { return Math.round((parseFloat(v) || 0) * 100) / 100; }
+
+// Status aus Gesamt und Erhalten. Steht jemand auf "Bezahlt", ohne dass ein Betrag erfasst
+// ist, bleibt das stehen, bis es über "Zahlungsstatus prüfen" freigegeben wurde.
+function autoPayStatus(stored, total, received) {
+  var t = payNum(total), r = payNum(received);
+  if (r > 0) {
+    if (t <= 0) return (stored === 'Teilzahlung') ? stored : 'Bezahlt';
+    if (r + 0.009 < t) return 'Teilzahlung';
+    return r > t + 0.009 ? 'Überzahlt' : 'Bezahlt';
+  }
+  if (t <= 0 || !stored || stored === 'Neu' || stored === 'Bezahlt') return stored || null;
+  return 'Ausstehend';
+}
+
+// Gültiger Gesamtbetrag. Nach einem Package-Wechsel über den Link des Spielers kann der
+// gespeicherte Gesamtbetrag veraltet sein (oder ganz fehlen), dann zählen die Einzelposten.
+function payTotal(p) {
+  var s = payNum(p.total), c = payNum(computeParticipantTotal(p));
+  if (s <= 0) return c;
+  if (payNum(p.package_price) <= 0 || c <= 0 || Math.abs(s - c) < 0.01) return s;
+  if (Math.abs(s - payNum(c + payNum(p.entry_fee))) < 0.01) return s;      // Altbestand mit getrennter Meldegebühr
+  if (p.express === 'Ja' && !(visaExpressFee > 0)) return s;              // Express-Gebühr nicht geladen
+  return c;
+}
+
+// Kopie eines Teilnehmers mit gültigem Gesamtbetrag und Status. Nur für Anzeige, Listen
+// und Exporte - nie zurück in die Datenbank schreiben.
+function payNorm(p) {
+  return p ? Object.assign({}, p, { total: payTotal(p), payment_status: getDisplayPaymentStatus(p) }) : p;
+}
+function payRest(p) { return Math.max(0, payNum(payTotal(p) - payNum(p.amount_received))); }
+// Schuldet die Person noch etwas?
+function payOwes(p) {
+  var st = getDisplayPaymentStatus(p);
+  return p.withdraw !== 'Ja' && payRest(p) > 0.005 && ['Bezahlt', 'Kostenlos', 'Rückerstattung', 'Abgesagt'].indexOf(st) < 0;
+}
+function payStatusMatch(p, filter) { return filter === '__open__' ? payOwes(p) : getDisplayPaymentStatus(p) === filter; }
+
+// Zelle "Zahlung" in der Teilnehmerliste
+function payCellHtml(p) {
+  var st = getDisplayPaymentStatus(p) || 'Neu', t = payTotal(p), r = payNum(p.amount_received);
+  var chip = '<span class="status ' + statusClass(st) + '">' + esc(st) + '</span>';
+  var line = function(l, rt) { return '<div style="display:flex;justify-content:space-between;gap:10px;font-size:11px;color:var(--text2);white-space:nowrap"><span>' + l + '</span><span>' + (rt || '') + '</span></div>'; };
+  var date = r > 0 && p.payment_date ? '<span title="Datum Zahlung">' + fmtDate(p.payment_date) + '</span>' : '';
+  if (p.withdraw === 'Ja' || ['Kostenlos', 'Rückerstattung', 'Abgesagt'].indexOf(st) >= 0) return chip + (r > 0 ? line(fmt(r) + ' erhalten', date) : '');
+  if (t <= 0) return chip + (r > 0 ? line(fmt(r) + ' erhalten', date) : '');
+  var d = payNum(t - r), color = d < -0.009 ? 'var(--blue)' : d <= 0.009 ? 'var(--green)' : r > 0 ? 'var(--amber)' : 'var(--red)';
+  var right = d < -0.009 ? fmt(-d) + ' zu viel' : d <= 0.009 ? 'nichts offen' : fmt(d) + ' offen';
+  if (st === 'Bezahlt' && r <= 0) { color = 'var(--amber)'; right = 'kein Betrag erfasst'; }
+  return '<div style="width:150px;display:flex;flex-direction:column;gap:3px">'
+    + '<div>' + chip + '</div>'
+    + '<div style="font-size:13px;font-weight:600;white-space:nowrap;color:' + (Math.abs(d) <= 0.009 ? 'var(--text2)' : color) + '">' + right + '</div>'
+    + '<div style="height:5px;border-radius:3px;background:var(--border2);overflow:hidden"><div style="height:5px;width:' + Math.min(100, Math.max(0, r / t * 100)).toFixed(1) + '%;background:' + color + '"></div></div>'
+    + '<div style="font-size:11px;color:var(--text2);line-height:1.4">' + fmt(r) + ' von ' + fmt(t) + ' gezahlt' + (date ? ' am ' + date : '') + '</div></div>';
+}
+
+// ---- Formular, Reiter Zahlung ----
+var _payFormStored = null, _payFormLegacyPaid = false;
+function initPaymentForm(p) {
+  var st = p ? p.payment_status : null, mode = document.getElementById('f_payment_mode');
+  // U/T und OFFICIAL sind automatisch kostenlos. Wechselt das Package, rechnet der Status wieder mit.
+  var autoFree = p && st === 'Kostenlos' && (['U', 'T'].indexOf(p.package) >= 0 || p.events === 'OFFICIAL');
+  if (mode) mode.value = (!autoFree && PAY_FIXED_STATUS.indexOf(st) >= 0) ? st : 'auto';
+  _payFormStored = p ? (PAY_FIXED_STATUS.indexOf(st) >= 0 ? 'Ausstehend' : (st || 'Neu')) : 'Ausstehend';
+  _payFormLegacyPaid = !!p && st === 'Bezahlt' && payNum(p.amount_received) <= 0;
+  syncPaymentStatus();
+}
+function syncPaymentStatus() {
+  var val = function(id) { var el = document.getElementById(id); return el ? el.value : ''; };
+  var out = document.getElementById('f_payment_status');
+  if (!out) return;
+  var mode = val('f_payment_mode') || 'auto', t = payNum(val('f_total')), r = payNum(val('f_amount_received')), st;
+  var wd = document.getElementById('f_withdraw');
+  if (wd && wd.checked && val('f_withdraw_date')) st = computeWithdrawPaymentStatus(new Date(val('f_withdraw_date')), r);
+  if (!st && (['U', 'T'].indexOf(val('f_package')) >= 0 || val('f_events') === 'OFFICIAL')) st = 'Kostenlos';
+  if (!st && mode !== 'auto') st = mode;
+  if (!st) {
+    var stored = _payFormStored === 'Bezahlt' && !_payFormLegacyPaid ? 'Ausstehend' : _payFormStored;
+    st = autoPayStatus(stored, t, r) || 'Ausstehend';
+  }
+  out.value = st;
+  renderPaymentOverview(st, t, r);
+}
+function renderPaymentOverview(st, t, r) {
+  var box = document.getElementById('paymentOverview');
+  if (!box) return;
+  var d = payNum(t - r), free = st === 'Kostenlos';
+  var color = d < -0.009 ? 'var(--blue)' : d <= 0.009 ? 'var(--green)' : r > 0 ? 'var(--amber)' : 'var(--red)';
+  var tile = function(l, v, c) { return '<div style="flex:1;min-width:120px"><div style="font-size:11px;color:var(--text2)">' + l + '</div><div style="font-size:20px;font-weight:600;color:' + c + '">' + v + '</div></div>'; };
+  box.innerHTML = '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px">'
+    + '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">' + tile('Gesamt', fmt(t), 'var(--text)') + tile('Bereits gezahlt', fmt(r), r > 0 ? 'var(--green)' : 'var(--text)')
+    + (free ? tile('Noch offen', '–', 'var(--text2)') : tile(d < -0.009 ? 'Zu viel gezahlt' : 'Noch offen', fmt(Math.abs(d)), Math.abs(d) <= 0.009 ? 'var(--text)' : color))
+    + '<span class="status ' + statusClass(st) + '" style="font-size:12px;padding:4px 10px">' + esc(st) + '</span></div>'
+    + (t > 0 && !free ? '<div style="height:6px;border-radius:3px;background:var(--border2);overflow:hidden;margin-top:12px"><div style="height:6px;width:' + Math.min(100, Math.max(0, r / t * 100)).toFixed(1) + '%;background:' + color + '"></div></div>' : '')
+    + (st === 'Bezahlt' && r <= 0 && t > 0 ? '<div style="font-size:12px;color:var(--amber);margin-top:8px">⚠ Steht auf „Bezahlt“, es ist aber kein Betrag erfasst. Bitte den Betrag eintragen.</div>' : '')
+    + '</div>';
+}
+function onPaymentModeChange() { _payFormLegacyPaid = false; checkPaymentDateRequired(); }
+// Wird ein Betrag eingetragen, gilt wieder die Berechnung (auch bei Pending/Kostenlos).
+function onAmountReceivedChange() {
+  var mode = document.getElementById('f_payment_mode');
+  if (payNum(document.getElementById('f_amount_received').value) > 0 && mode && (mode.value === 'Pending' || mode.value === 'Kostenlos')) mode.value = 'auto';
+  _payFormLegacyPaid = false;
+  checkPaymentDateRequired();
+}
+
+// ---- Gespeicherte Werte prüfen und nach Freigabe korrigieren ----
+var _payCheckRows = [];
+async function openPayStatusCheck() {
+  if (!canWrite('participants')) { toast('Keine Schreibberechtigung für Teilnehmer'); return; }
+  if (!currentEventId) { toast('Bitte zuerst ein Event wählen'); return; }
+  var all = [], size = 1000;
+  for (var from = 0; ; from += size) {
+    var r = await db.from('participants').select('*').eq('event_id', currentEventId).order('lastname').order('id').range(from, from + size - 1);
+    if (r.error) { toast('Fehler: ' + r.error.message); return; }
+    all = all.concat(r.data || []);
+    if (!r.data || r.data.length < size) break;
+  }
+  _payCheckRows = [];
+  all.forEach(function(p) {
+    if (p.withdraw === 'Ja') return;
+    var noAmount = p.payment_status === 'Bezahlt' && payNum(p.amount_received) <= 0 && payTotal(p) > 0;
+    var target = noAmount ? 'Ausstehend' : getDisplayPaymentStatus(p), total = payTotal(p), patch = {};
+    if (target && target !== p.payment_status) patch.payment_status = target;
+    if (Math.abs(total - payNum(p.total)) > 0.009) patch.total = total;
+    if (Object.keys(patch).length) _payCheckRows.push({ p: p, patch: patch, noAmount: noAmount });
+  });
+  if (!_payCheckRows.length) { toast('✅ Alle gespeicherten Zahlungsstatus stimmen'); return; }
+  _payCheckRows.sort(function(a, b) { return (b.noAmount ? 1 : 0) - (a.noAmount ? 1 : 0); });
+  var old = document.getElementById('payCheckModal'); if (old) old.remove();
+  var head = function(t) { return '<tr><td colspan="6" style="background:var(--bg3);font-weight:600;font-size:12px">' + t + '</td></tr>'; };
+  var html = '', last = null;
+  _payCheckRows.forEach(function(x, i) {
+    if (x.noAmount !== last) { html += head(x.noAmount ? '„Bezahlt“ ohne erfassten Betrag. Bitte genau prüfen: Wer bezahlt hat, gehört abgewählt.' : 'Status oder Gesamtbetrag passt nicht zu den Zahlen'); last = x.noAmount; }
+    var arrow = function(a, b) { return b === undefined ? a : '<span style="color:var(--text3);text-decoration:line-through">' + a + '</span> → <strong>' + b + '</strong>'; };
+    html += '<tr><td><input type="checkbox" class="paycheck-cb" data-i="' + i + '" checked aria-label="' + esc(x.p.lastname) + ' übernehmen" /></td>'
+      + '<td><strong>' + esc(x.p.lastname + ', ' + x.p.firstname) + '</strong></td><td>' + esc(x.p.package || '–') + '</td>'
+      + '<td style="white-space:nowrap">' + arrow(fmt(x.p.total), x.patch.total === undefined ? undefined : fmt(x.patch.total)) + '</td>'
+      + '<td style="white-space:nowrap">' + fmt(x.p.amount_received) + '</td>'
+      + '<td style="white-space:nowrap">' + arrow(esc(x.p.payment_status || '–'), x.patch.payment_status === undefined ? undefined : esc(x.patch.payment_status)) + '</td></tr>';
+  });
+  var m = document.createElement('div');
+  m.className = 'modal-overlay open'; m.id = 'payCheckModal';
+  m.innerHTML = '<div class="modal" style="width:860px"><button class="modal-close" aria-label="Schließen" onclick="document.getElementById(\'payCheckModal\').remove()">×</button>'
+    + '<h2 style="margin-bottom:8px">Zahlungsstatus prüfen</h2>'
+    + '<p style="font-size:13px;color:var(--text2);margin-bottom:12px">' + _payCheckRows.length + ' Teilnehmer mit Abweichung. Gespeichert wird nur, was angehakt ist, und erst wenn du unten freigibst.</p>'
+    + '<div class="table-wrap" style="max-height:52vh;overflow:auto"><table><thead><tr><th><input type="checkbox" checked aria-label="Alle" onchange="document.querySelectorAll(\'.paycheck-cb\').forEach(function(c){c.checked=this.checked}.bind(this))" /></th><th>Name</th><th>Package</th><th>Gesamt</th><th>Erhalten</th><th>Status</th></tr></thead><tbody>' + html + '</tbody></table></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="btn" onclick="document.getElementById(\'payCheckModal\').remove()">Abbrechen</button>'
+    + '<button class="btn primary" id="payCheckApply" onclick="applyPayStatusCheck()">Angehakte Änderungen freigeben</button></div></div>';
+  document.body.appendChild(m);
+}
+async function applyPayStatusCheck() {
+  var pick = Array.from(document.querySelectorAll('.paycheck-cb:checked')).map(function(c) { return _payCheckRows[+c.dataset.i]; });
+  if (!pick.length) { toast('Nichts angehakt'); return; }
+  var btn = document.getElementById('payCheckApply'); btn.disabled = true; btn.textContent = 'Speichere…';
+  var ok = 0, skipped = 0, err = '';
+  for (var i = 0; i < pick.length; i++) {
+    var x = pick[i];
+    // Nur schreiben, wenn sich an dem Eintrag seit dem Öffnen nichts geändert hat
+    var q = db.from('participants').update(x.patch).eq('id', x.p.id);
+    ['payment_status', 'amount_received', 'total', 'package'].forEach(function(k) { q = x.p[k] === null || x.p[k] === undefined ? q.is(k, null) : q.eq(k, x.p[k]); });
+    var r = await q.select('id');
+    if (r.error) { err = r.error.message; break; }
+    if (r.data && r.data.length) ok++; else skipped++;
+  }
+  var m = document.getElementById('payCheckModal'); if (m) m.remove();
+  toast(err ? 'Fehler nach ' + ok + ' Änderungen: ' + err : '✅ ' + ok + ' Teilnehmer aktualisiert' + (skipped ? ', ' + skipped + ' zwischenzeitlich geändert und übersprungen' : ''));
+  loadParticipants();
 }
 
 
@@ -13717,7 +14016,7 @@ async function downloadHotelPDFForEmail() {
   if(!r.data||!r.data.length){toast('Keine Buchungen');return;}
   r.data.sort(function(a,b){return (a.room_number||'zzz').localeCompare(b.room_number||'zzz',undefined,{numeric:true});});
   var rm={}; r.data.forEach(function(p){if(p.room_number){if(!rm[p.room_number])rm[p.room_number]=[];rm[p.room_number].push(p.lastname+', '+p.firstname);}});
-  printTable('Zimmerliste - '+hotel.name,['Zimmer-Nr.','Hotel-Nr.','Zimmerkat.','Mitbewohner','Nachname','Vorname','Land','Mobil','E-Mail','Geburtsdatum','Geschlecht','Passport ID','Member ID','Event','Check-in','Check-out','Zahlung'],r.data.map(function(p){var rm2=(rm[p.room_number]||[]).filter(function(n){return n!==p.lastname+', '+p.firstname;}).join(' | ')||'-';return[p.room_number||'-',hotelRoomNoOf(p)||'-',p.room_type||'-',rm2,p.lastname,p.firstname,p.country||'-',p.mobile||'-',p.email||'-',fmtDate(p.dob),p.gender||'-',p.passport_id||'-',p.member_id||'-',p.events||'-',fmtDate(p.checkin),fmtDate(p.checkout),p.payment_status||'-'];}));
+  printTable('Zimmerliste - '+hotel.name,['Zimmer-Nr.','Hotel-Nr.','Zimmerkat.','Mitbewohner','Nachname','Vorname','Land','Mobil','E-Mail','Geburtsdatum','Geschlecht','Passport ID','Member ID','Event','Check-in','Check-out','Zahlung'],r.data.map(function(p){var rm2=(rm[p.room_number]||[]).filter(function(n){return n!==p.lastname+', '+p.firstname;}).join(' | ')||'-';return[p.room_number||'-',hotelRoomNoOf(p)||'-',p.room_type||'-',rm2,p.lastname,p.firstname,p.country||'-',p.mobile||'-',p.email||'-',fmtDate(p.dob),p.gender||'-',p.passport_id||'-',p.member_id||'-',p.events||'-',fmtDate(p.checkin),fmtDate(p.checkout),getDisplayPaymentStatus(p)||'-'];}));
 }
 function sendHotelEmail() {
   var hotel=window._currentEmailHotel; if(!hotel||!hotel.email){toast('Keine E-Mail-Adresse');return;}
@@ -14291,7 +14590,7 @@ async function sendMahnEmail(participantId) {
   var level=p.mahnung==='1. Mahnung'?'1':p.mahnung==='2. Mahnung'?'2':p.mahnung==='3. Mahnung'?'3':null;
   if(!level){toast('Keine Mahnstufe gesetzt');return;}
   var subj=mahnTemplates['mahn'+level+'_subject']||''; var body=mahnTemplates['mahn'+level+'_body']||'';
-  var name=(p.firstname||'')+' '+(p.lastname||''); var open=fmt((parseFloat(p.total)||0)-(parseFloat(p.amount_received)||0));
+  var name=(p.firstname||'')+' '+(p.lastname||''); var open=fmt(payRest(p));
   subj=subj.replace(/{name}/g,name).replace(/{betrag}/g,open).replace(/{package}/g,p.package||'-').replace(/{event}/g,currentEventName||'Event');
   body=body.replace(/{name}/g,name).replace(/{betrag}/g,open).replace(/{package}/g,p.package||'-').replace(/{event}/g,currentEventName||'Event');
   window.location.href='mailto:'+p.email+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body);
@@ -14310,8 +14609,8 @@ async function loadMahnFristen() {
   if(!ev.data||!ev.data.date_from){grid.innerHTML='<div class="empty" style="grid-column:1/-1">Event hat kein Startdatum</div>';return;}
   var es=new Date(ev.data.date_from); var today=new Date();
   var m1=new Date(es);m1.setDate(m1.getDate()-28); var m2=new Date(es);m2.setDate(m2.getDate()-21); var m3=new Date(es);m3.setDate(m3.getDate()-14);
-  var pd=await db.from('participants').select('mahnung,payment_status,withdraw').eq('event_id',currentEventId);
-  var pending=(pd.data||[]).filter(function(p){return p.withdraw!=='Ja'&&p.payment_status!=='Bezahlt'&&p.payment_status!=='Kostenlos';});
+  var pd=await db.from('participants').select('*').eq('event_id',currentEventId);
+  var pending=(pd.data||[]).filter(payOwes);
   function chip(date,count){var ip=today>=date,dl=Math.ceil((date-today)/(1000*60*60*24));return ip?'<span style="background:var(--red-bg);color:var(--red);font-size:11px;padding:2px 8px;border-radius:10px">Faellig! ('+count+' ausstehend)</span>':dl<=7?'<span style="background:var(--amber-bg);color:var(--amber);font-size:11px;padding:2px 8px;border-radius:10px">In '+dl+' Tagen</span>':'<span style="background:var(--green-bg);color:var(--green);font-size:11px;padding:2px 8px;border-radius:10px">In '+dl+' Tagen</span>';}
   grid.innerHTML=[{l:'1. Mahnung',d:m1,c:pending.filter(function(p){return !p.mahnung||p.mahnung==='Keine';}).length,desc:'4 Wochen vor Turnierbeginn'},{l:'2. Mahnung',d:m2,c:pending.filter(function(p){return p.mahnung==='1. Mahnung';}).length,desc:'3 Wochen'},{l:'3. Mahnung',d:m3,c:pending.filter(function(p){return p.mahnung==='2. Mahnung';}).length,desc:'2 Wochen'}].map(function(m){return '<div style="background:var(--bg2);border-radius:var(--radius);padding:14px;border:1px solid '+(today>=m.d?'var(--red)':'var(--border)')+'"><div style="font-size:13px;font-weight:600;margin-bottom:4px">'+m.l+'</div><div style="font-size:12px;color:var(--text2);margin-bottom:4px">'+m.desc+'</div><div style="font-size:12px;color:var(--text3);margin-bottom:8px">Faellig: '+m.d.toLocaleDateString('de-DE')+'</div>'+chip(m.d,m.c)+'</div>';}).join('');
 }
@@ -14354,7 +14653,7 @@ async function exportTravelAmountPDF() {
   var q=db.from('participants').select('*').eq('travel_amount',1).neq('withdraw','Ja');
   if(currentEventId) q=q.eq('event_id',currentEventId);
   var r=await q; if(!r.data||!r.data.length){toast('Keine offenen Anreisebetraege');return;}
-  printTable('Offene Anreisebetraege',['Nachname','Vorname','Land','Event','Package','Gesamt','Erhalten','Offen','Anreise'],r.data.map(function(p){return[p.lastname,p.firstname,p.country||'-',p.events||'-',p.package||'-',fmt(p.total),fmt(p.amount_received),fmt((parseFloat(p.total)||0)-(parseFloat(p.amount_received)||0)),p.ams_bus||'-'];}));
+  printTable('Offene Anreisebetraege',['Nachname','Vorname','Land','Event','Package','Gesamt','Erhalten','Offen','Anreise'],r.data.map(function(p){return[p.lastname,p.firstname,p.country||'-',p.events||'-',p.package||'-',fmt(payTotal(p)),fmt(p.amount_received),fmt(payRest(p)),p.ams_bus||'-'];}));
 }
 
 // DELETE PARTICIPANT
@@ -16163,10 +16462,10 @@ async function exportTpPlayers() {
     function fmtPaid(n){ return Math.round(n * 100) / 100; }
     var paidDiag = [];
     function paidAmount(p) {
-      var status = normCode(p.payment_status);
+      var status = normCode(getDisplayPaymentStatus(p));
       if (status === 'kostenlos' || status === 'free') return '';
       var received = num(p.amount_received);
-      var total = num(p.total);
+      var total = payTotal(p);
       var isPaid = status === 'bezahlt' || status === 'paid' || (total > 0 && received >= total);
       var entryCovered = entryFeeAmount > 0 && received >= entryFeeAmount;
       var k = findPkg(p.package);
@@ -16289,27 +16588,22 @@ function fillFullPayment() {
   var total = parseFloat(totalEl && totalEl.value) || 0;
   if (amountEl) amountEl.value = total.toFixed(2);
   if (dateEl) dateEl.value = new Date().toISOString().slice(0, 10);
-  checkPaymentDateRequired();
+  onAmountReceivedChange();
 }
 
 function checkPaymentDateRequired() {
+  syncPaymentStatus();
   var amount = parseFloat(document.getElementById('f_amount_received') && document.getElementById('f_amount_received').value) || 0;
-  var statusEl = document.getElementById('f_payment_status');
-  var isWithdrawnNow = document.getElementById('f_withdraw') && document.getElementById('f_withdraw').checked;
-  if (amount > 0 && statusEl && !isWithdrawnNow) {
-    statusEl.value = 'Bezahlt';
-  }
-  var status = statusEl && statusEl.value;
   var dr = document.getElementById('paymentDateRequired');
-  var needsDate = amount > 0 || status === 'Bezahlt' || status === 'Teilzahlung';
-  if (dr) dr.style.display = needsDate ? 'inline' : 'none';
+  if (dr) dr.style.display = amount > 0 ? 'inline' : 'none';
   var df = document.getElementById('f_payment_date');
-  if (needsDate && df && !df.value) df.value = new Date().toISOString().slice(0, 10);
+  if (amount > 0 && df && !df.value) df.value = new Date().toISOString().slice(0, 10);
   updateTotalBreakdown();
   calcWithdrawRefund();
 }
 function checkMahnungDateRequired() { var m=document.getElementById('f_mahnung')&&document.getElementById('f_mahnung').value; var grp=document.getElementById('mahnungDateGroup'); var hint=document.getElementById('mahnungDateHint'); var req=document.getElementById('mahnungDateRequired'); var has=m&&m!=='Keine'; if(grp) grp.style.display=has?'flex':'none'; if(hint) hint.style.display=has?'block':'none'; if(req) req.style.display=has?'inline':'none'; var df2=document.getElementById('f_mahnung_date'); if(has&&df2&&!df2.value) df2.value=new Date().toISOString().slice(0,10); }
 function updateTotalBreakdown() {
+  syncPaymentStatus();
   var pkg   = parseFloat(document.getElementById('f_package_price')&&document.getElementById('f_package_price').value)||0;
   var isExp = document.getElementById('f_express')&&document.getElementById('f_express').checked;
   var visa2 = document.getElementById('f_visa')&&document.getElementById('f_visa').value;
@@ -16381,7 +16675,7 @@ function calcWithdrawRefund() { var dateVal=document.getElementById('f_withdraw_
     if (wdCbLive && wdCbLive.checked) {
       var psEl = document.getElementById('f_payment_status');
       var newStatus = computeWithdrawPaymentStatus(wd, receivedVal);
-      if (psEl && newStatus) psEl.value = newStatus;
+      if (psEl && newStatus) syncPaymentStatus();
     }
   }
 async function calcAgeCheck() {
@@ -18485,10 +18779,10 @@ async function printParticipants() {
   var q = db.from('participants').select('*').order(participantSortField,{ascending:participantSortDir==='asc'});
   if (currentEventId) q = q.eq('event_id', currentEventId);
   if (age) q = q.eq('events', age);
-  if (status) q = q.eq('payment_status', status);
   if (role) q = q.eq('role', role);
   var { data } = await q;
-  var rows = applyRoomFilter(data || []);
+  var rows = applyRoomFilter(sortByPayment((data || []).map(payNorm)));
+  if (status) rows = rows.filter(function(p) { return payStatusMatch(p, status); });
   if (search) rows = rows.filter(function(p) {
     return (p.lastname+' '+p.firstname+' '+(p.country||'')+' '+(p.group_tp||'')+' '+(p.member_id||'')).toLowerCase().includes(search);
   });
@@ -21374,7 +21668,7 @@ function openWhatsAppDirect(mobile, name) {
 async function openPaymentEmail(participantId) {
   var r = await db.from('participants').select('*').eq('id', participantId).single();
   if (!r.data) { toast('Teilnehmer nicht gefunden'); return; }
-  var p = r.data;
+  var p = payNorm(r.data);
   _payEmailData = p;
 
   var total = parseFloat(p.total)||0;
@@ -21503,7 +21797,7 @@ async function exportParticipantsExcel() {
   var q = db.from('participants').select('*').not('withdraw','eq','Ja').order('role').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   var r = await q;
-  var rows = r.data || [];
+  var rows = (r.data || []).map(payNorm);
   if (!rows.length) { toast('Keine Teilnehmer gefunden'); return; }
 
   // Import SheetJS
@@ -22351,7 +22645,7 @@ async function exportMealsExcel() {
 async function exportPaymentsExcel() {
   var q = db.from('participants').select('*').not('withdraw','eq','Ja').order('payment_status').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
-  var r = await q; var data = r.data || [];
+  var r = await q; var data = (r.data || []).map(payNorm);
   var headers = ['Nachname','Vorname','Land','Package','Gesamt (€)','Erhalten (€)','Offen (€)','Status','Mahnstufe','Zahldatum'];
   var rows = data.map(function(p){
     var total = parseFloat(p.total)||0;
