@@ -7800,7 +7800,7 @@ async function loadParticipants() {
         + roomMissingBadgeHtml(p)
         + roomPartnerBadgeHtml(p)
         + '</td>'
-      + '<td>' + p.lastname + newImportBadgeHtml(p) + dupBadgeHtml(p) + '</td>'
+      + '<td>' + p.lastname + newImportBadgeHtml(p) + dupBadgeHtml(p) + esidOpenHtml(p) + '</td>'
       + '<td>' + p.firstname + '</td>'
       + '<td>' + (p.country||'-') + '</td>'
       + '<td>' + (p.events||'-') + ageBadge + '</td>'
@@ -13159,7 +13159,7 @@ async function loadWaitlist() {
         ? '<button class="btn primary" style="font-size:11px;padding:3px 8px;background:var(--orange-bg,#fff3e0);color:#e65100" data-id="'+p.id+'" onclick="mergeWaitlistRow(this.dataset.id)">🔀 Duplikat zusammenführen</button>'
         : '<button class="btn primary" style="font-size:11px;padding:3px 8px" data-id="'+p.id+'" onclick="confirmPending(this.dataset.id)">✅ Bestätigen</button>';
       return '<tr style="'+bg+'">'
-        + '<td><strong>'+p.lastname+', '+p.firstname+'</strong>'+(isDup?' <span style="font-size:10px;color:#e65100;font-weight:700">⚠️ ESID bereits registriert</span>':'')+'</td>'
+        + '<td><strong>'+p.lastname+', '+p.firstname+'</strong>'+(isDup?' <span style="font-size:10px;color:#e65100;font-weight:700">⚠️ ESID bereits registriert</span>':'')+esidOpenHtml(p)+'</td>'
         + '<td>'+(p.country||'–')+'</td>'
         + '<td>'+(p.events||'–')+'</td>'
         + '<td>'+(p.package ? '<span class="badge">'+p.package+'</span>' : '–')+'</td>'
@@ -17243,8 +17243,13 @@ async function loadCompanionMap() {
 function companionState(p) {
   if (p.role !== 'Player' || rpIsOut(p)) return { code: '' };
   var c = p.companion_id && _companionMap[p.companion_id];
-  if (c && !rpIsOut(c)) return { code: c.esid_pending && !c.member_id ? 'esid' : 'ok', comp: c };
+  if (c && !rpIsOut(c)) return { code: !c.member_id ? 'esid' : 'ok', comp: c };
   return { code: (p.coach_name || '').trim() ? 'name' : 'none' };
+}
+// Trainer, Eltern und Supporter dürfen sich ohne ESID anmelden („ist beantragt“): in den Listen sichtbar machen
+function esidOpenHtml(p) {
+  return !p.member_id && ['Coach', 'Parent', 'Supporter'].indexOf(p.role) >= 0 && !rpIsOut(p)
+    ? '<div style="font-size:10px;color:var(--amber);white-space:nowrap" title="Wird nachgereicht oder fehlt noch">ESID offen</div>' : '';
 }
 function companionCellHtml(p) {
   if (!_companionReady) return esc(p.coach_name || '-');
