@@ -17474,16 +17474,36 @@ async function loadAllEventRows(cols) {
 }
 async function loadCompanionMap() {
   try {
-    var all = await loadAllEventRows('id,lastname,firstname,member_id,esid_pending,withdraw,confirm_status');
+    var all = await loadAllEventRows('id,lastname,firstname,member_id,role,esid_pending,withdraw,confirm_status');
     _companionMap = {}; all.forEach(function(p) { _companionMap[p.id] = p; });
     _companionReady = true;
   } catch (e) { _companionReady = false; _companionMap = {}; throw e; }
+}
+// Ältere Anmeldungen haben keine feste Verknüpfung, sondern nur den Coach als Text.
+// Dann über Name (eindeutig, Reihenfolge egal) oder Coach ESID unter den Angemeldeten suchen.
+var _companionIdx = { map: null, name: {}, esid: {} };
+function cpWords(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[\s,;.-]+/).filter(Boolean).sort(); }
+function companionByCoach(p) {
+  if (_companionIdx.map !== _companionMap) {
+    _companionIdx = { map: _companionMap, name: {}, esid: {} };
+    Object.keys(_companionMap).forEach(function(id) {
+      var c = _companionMap[id]; if (c.role === 'Player' || rpIsOut(c)) return;
+      var n = cpWords((c.lastname || '') + ' ' + (c.firstname || '')).join(' ');
+      if (n) (_companionIdx.name[n] = _companionIdx.name[n] || []).push(c);
+      if (psEsid(c.member_id)) _companionIdx.esid[psEsid(c.member_id)] = c;
+    });
+  }
+  var words = cpWords(p.coach_name), hits = _companionIdx.name[words.join(' ')] || [], e = _companionIdx.esid[psEsid(p.coach_esid)];
+  if (hits.length) return hits.length === 1 ? hits[0] : hits.indexOf(e) >= 0 ? e : null;
+  // Nur die ESID passt: bei ganz anderem Namen nicht raten
+  return e && (!words.length || cpWords((e.lastname || '') + ' ' + (e.firstname || '')).some(function(w) { return words.indexOf(w) >= 0; })) ? e : null;
 }
 // Stand der Begleitperson: ok, esid (ESID offen), name (nur Text ohne Anmeldung), none, '' (kein Spieler / abgesagt)
 function companionState(p) {
   if (p.role !== 'Player' || rpIsOut(p)) return { code: '' };
   var c = p.companion_id && _companionMap[p.companion_id];
-  if (c && !rpIsOut(c)) return { code: !c.member_id ? 'esid' : 'ok', comp: c };
+  if (!c || rpIsOut(c)) c = companionByCoach(p);
+  if (c) return { code: !c.member_id ? 'esid' : 'ok', comp: c };
   return { code: (p.coach_name || '').trim() ? 'name' : 'none' };
 }
 // Trainer, Eltern und Supporter dürfen sich ohne ESID anmelden („ist beantragt“): in den Listen sichtbar machen
