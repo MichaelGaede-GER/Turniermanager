@@ -898,10 +898,7 @@ async function init() {
     }
   }
 
-  var ageR = await db.from('app_settings').select('value').eq('key', 'age_classes').limit(1);
-  if (ageR.data && ageR.data[0]) {
-    try { ageClassesCache = JSON.parse(ageR.data[0].value); } catch (e) {}
-  }
+  await loadAgeClassesForEvent();
 
   await checkGroupLeaderColumns();
   await loadWithdrawalPolicyText();
@@ -1425,7 +1422,7 @@ function prefillGroupParticipant(id, p) {
   setVal('p_verein_' + id, p.verein); setVal('p_bundesland_' + id, p.bundesland);
   setVal('p_mobile_' + id, p.mobile); setVal('p_email_' + id, p.email);
   setVal('p_role_' + id, p.role); if (typeof onRoleChange === 'function') onRoleChange(id);
-  setVal('p_events_' + id, p.events); setVal('p_shirt_' + id, p.shirt);
+  setStoredEvent(document.getElementById('p_events_' + id), p.events); setVal('p_shirt_' + id, p.shirt);
   setVal('p_package_' + id, p.package); if (typeof onPackageChange === 'function') onPackageChange(id);
   // Zimmertyp: Das Package setzt beim Laden erst seinen eigenen Standard, deshalb wird der
   // gespeicherte Wert danach gesetzt. Fehlt die Option in der Liste (z.B. „Warteliste" oder
@@ -1910,6 +1907,35 @@ async function loadRoleConfig() {
   ADULT_ROLES = ROLE_OPTIONS_ADULT;
 }
 
+// Altersklassen des Events laden. Die Verwaltung speichert sie pro Event; die alte, gemeinsame
+// Liste gilt nur noch, solange es für das Event keine eigene gibt.
+async function loadAgeClassesForEvent() {
+  var val = null, r = await db.rpc('pub_age_classes', { p_event: String(eventId) });
+  if (!r.error && typeof r.data === 'string') val = r.data;
+  var keys = ['age_classes_' + eventId, 'age_classes'];
+  for (var i = 0; i < keys.length && !val; i++) {
+    var q = await db.from('app_settings').select('value').eq('key', keys[i]).limit(1);
+    if (q.data && q.data[0]) val = q.data[0].value;
+  }
+  try { var l = JSON.parse(val); if (Array.isArray(l) && l.length) ageClassesCache = l; } catch (e) {}
+}
+// Der Pass für Erwachsene darf beliebig heißen (früher fest „Adult Pass“, jetzt z.B. „ACCOMPANYING PERSON PASS“)
+function adultPassName() {
+  return ageClassesCache.find(function(a) { return /adult|accompany|erwachs|begleit/i.test(a); }) || ageClassesCache.find(function(a) { return /pass/i.test(a); }) || 'Adult Pass';
+}
+function isAdultPass(name) {
+  var n = String(name || '').trim().toLowerCase();
+  return !!n && (/adult|accompany|erwachs|begleit/.test(n) || n === adultPassName().trim().toLowerCase());
+}
+// Änderungslink: Der alte Pass-Name wird zum heutigen, andere entfallene Klassen bleiben als Option erhalten
+function setStoredEvent(sel, val) {
+  if (!sel || !val) return;
+  var has = function(x) { return Array.prototype.some.call(sel.options, function(o) { return o.value === x; }); };
+  if (!has(val) && isAdultPass(val) && has(adultPassName())) val = adultPassName();
+  if (!has(val)) sel.add(new Option(val, val));
+  sel.value = val;
+}
+
 // Determines which roles may be selected, based on this participant's chosen "Age Category / Event":
 // - "Adult Pass" or "Supporter" → Coach, Parent only
 // - "Official" → Referee, Official, ESF Official only
@@ -1917,7 +1943,7 @@ async function loadRoleConfig() {
 // - nothing selected yet → fall back to the broader isAdult-based set
 function getRoleOptionsForCategory(catVal, isAdult) {
   var v = (catVal || '').trim().toLowerCase();
-  if (v === 'adult pass' || v === 'supporter') return ROLE_OPTIONS_FULL.filter(function(r){ return ROLE_CATEGORY_MAP[r] === 'adult'; });
+  if (isAdultPass(v) || v === 'supporter') return ROLE_OPTIONS_FULL.filter(function(r){ return ROLE_CATEGORY_MAP[r] === 'adult'; });
   if (v === 'official') return ROLE_OPTIONS_FULL.filter(function(r){ return ROLE_CATEGORY_MAP[r] === 'official'; });
   if (v) return ROLE_OPTIONS_FULL.filter(function(r){ return ROLE_CATEGORY_MAP[r] === 'player'; });
   return isAdult ? ROLE_OPTIONS_ADULT : ROLE_OPTIONS_FULL;
@@ -2451,7 +2477,7 @@ function computeAgeInfo(id) {
 
   var isAdult = ageClass === 'Adult';
   var prefix = gender === 'Weiblich' ? 'G' : gender === 'Männlich' ? 'B' : '';
-  var expCat = isAdult ? 'Adult Pass' : (prefix + ageClass);
+  var expCat = isAdult ? adultPassName() : (prefix + ageClass);
   return { age: age, ageClass: ageClass, isAdult: isAdult, expCat: expCat, hasGenderPrefix: !!prefix };
 }
 
@@ -2463,7 +2489,7 @@ function renderAgeHint(id, info) {
   var curVal = (sel ? sel.value : '').trim().toLowerCase();
   var matches;
   if (info.isAdult) {
-    matches = curVal === 'adult pass' || curVal === info.expCat.toLowerCase();
+    matches = isAdultPass(curVal) || curVal === info.expCat.toLowerCase();
   } else if (info.hasGenderPrefix) {
     matches = curVal === info.expCat.toLowerCase();
   } else {
@@ -2486,7 +2512,7 @@ function calcAgeCategory(id, skipAutoDefault) {
     var matched = false;
     if (info.isAdult) {
       for (var i = 0; i < sel.options.length; i++) {
-        if (sel.options[i].value.trim().toLowerCase() === 'adult pass') { sel.value = sel.options[i].value; matched = true; break; }
+        if (sel.options[i].value === adultPassName()) { sel.value = sel.options[i].value; matched = true; break; }
       }
     } else {
       var wanted = info.expCat.trim().toLowerCase();
@@ -2569,6 +2595,39 @@ function onSameTravelToggle() {
 // nur, wenn Package plus Confirmation Letter etwas kosten.
 function mailAmount(row) {
   return (parseFloat(row.package_price) || 0) + (row.visa === 'Ja' ? parseFloat(row.confirmation_letter_price) || 0 : 0);
+}
+// Gültiger Gesamtbetrag, gleiche Regeln wie payTotal() in der Verwaltung
+function mailTotal(p) {
+  var n = function(x) { return Math.round((parseFloat(x) || 0) * 100) / 100; }, s = n(p.total);
+  var c = n(n(p.package_price) + n(p.meal_option_price) + (p.confirmation_letter_type ? n(p.confirmation_letter_price) : 0));
+  if (s <= 0) return c;
+  if (n(p.package_price) <= 0 || c <= 0 || p.express === 'Ja' || Math.abs(s - n(c + n(p.entry_fee))) < 0.01) return s;
+  return c;
+}
+// Zahlungsstand für die Mail. rows: gespeicherte Personen; editToken nur bei Änderungen, dann zählt,
+// was schon eingegangen ist. stored(id): Anmeldung, wie sie vor der Änderung war.
+async function mailPayment(rows, editTok, stored) {
+  var st = {}, known = !editTok, total = 0, rec = 0;
+  if (editTok) try {
+    var r = await db.rpc('pub_payment_state', { p_token: editTok, p_event: String(eventId) });
+    if (!r.error && Array.isArray(r.data) && r.data.length) { known = true; r.data.forEach(function(x) { st[x.id] = x; }); }
+  } catch (e) { console.warn('Zahlungsstand', e); }
+  rows.forEach(function(row) {
+    var s = st[row.id];
+    if (!s) { total += mailAmount(row); return; }
+    if (s.withdraw === 'Ja' || ['Kostenlos', 'Rückerstattung', 'Abgesagt'].indexOf(s.payment_status) !== -1) return;
+    var t = mailTotal(s), got = parseFloat(s.amount_received) || 0;
+    // Von Hand auf „Bezahlt“ gesetzt, ohne Betrag: der Preis vor der Änderung gilt als bezahlt
+    if (got <= 0 && s.payment_status === 'Bezahlt') { var old = stored && stored(row.id); got = old && parseFloat(old.package_price) > 0 ? Math.min(t, mailAmount(old)) : t; }
+    total += t; rec += got;
+  });
+  // Zahlungsstand nicht abrufbar: keine Beträge nennen, Zahlungsinformationen wie bisher
+  if (!known) return { no_payment: total <= 0 };
+  var rest = Math.max(0, Math.round((total - rec) * 100) / 100);
+  return {
+    no_payment: rest <= 0, pay_open: rest > 0 && rec <= 0, pay_part: rest > 0 && rec > 0, pay_done: rest <= 0 && total > 0,
+    pay_total: total.toFixed(2), pay_received: rec.toFixed(2), pay_rest: rest.toFixed(2)
+  };
 }
 function buildRegistrationSummaryText(row, roomTypeLabel, travelRelevant) {
   var lines = [];
@@ -3096,7 +3155,7 @@ async function submitGroupRegistration() {
         rows.forEach(function(x) { if (x.id) passNames[x.id] = ((x.firstname || '') + ' ' + (x.lastname || '')).trim(); });
         var passParams = await passMailParams(sharedEditToken, passNames);
         await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
-          no_payment: rows.every(function(x) { return mailAmount(x) <= 0; }),
+          ...(await mailPayment(rows, groupEditMode ? groupEditToken : '', function(pid) { return storedByDom[participantIds.find(function(d) { return dbIdForDom[d] === pid; })]; })),
           has_pass: passParams.has_pass, passes: passParams.passes, pass_device_limit: passParams.pass_device_limit,
           withdrawal_policy: withdrawalPolicyText,
           to_email: leaderEmail,

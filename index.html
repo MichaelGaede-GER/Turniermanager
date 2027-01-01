@@ -7192,7 +7192,7 @@ async function sendParticipantConfirmation(id, opts) {
     catch (e) { console.warn('Pass-Link', e); passWhy = e.message || String(e); }
     var hasPass = !!(passInfo && !passInfo.blocked);
     await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, ADMIN_EMAILJS_TEMPLATE_ID, {
-      no_payment: !payOwes(p),   // Vorlage: {{^no_payment}} Zahlungsinformationen {{/no_payment}}
+      ...mailPaymentParams(p),   // Vorlage: Kasten mit dem Zahlungsstand, {{^no_payment}} Zahlungsinformationen {{/no_payment}}
       has_pass: hasPass,
       passes: hasPass ? [{ name: ((p.firstname || '') + ' ' + (p.lastname || '')).trim(), url: passUrlOf(passInfo) }] : [],
       pass_device_limit: hasPass ? String(passInfo.limit) : '',
@@ -8236,6 +8236,9 @@ async function editEntry(id) {
   var _roleSel = document.getElementById('f_role');
   if (p.role && _roleSel.value !== p.role) { _roleSel.add(new Option(p.role, p.role)); _roleSel.value = p.role; }
   document.getElementById('f_esid_requested').checked = esidWasRequested(p); updateEsidRequested();
+  // Gelöschte Altersklasse/Pass einer bestehenden Anmeldung nicht beim Speichern verlieren
+  var _evSel = document.getElementById('f_events');
+  if (p.events && _evSel.value !== p.events) { _evSel.add(new Option(p.events + ' (nicht mehr in der Liste)', p.events)); _evSel.value = p.events; }
   // Anreise-Art: Liste kommt aus den Einstellungen; ein gespeicherter Wert, der dort
   // inzwischen fehlt, bleibt als Option erhalten und geht beim Speichern nicht verloren.
   updateTravelModeSelect(p.ams_bus || '');
@@ -12819,6 +12822,14 @@ function payRest(p) { return Math.max(0, payNum(payTotal(p) - payNum(p.amount_re
 function payOwes(p) {
   var st = getDisplayPaymentStatus(p);
   return p.withdraw !== 'Ja' && payRest(p) > 0.005 && ['Bezahlt', 'Kostenlos', 'Rückerstattung', 'Abgesagt'].indexOf(st) < 0;
+}
+// Zahlungsstand für die Bestätigungsmail (gleiche Felder wie in den Anmeldeformularen)
+function mailPaymentParams(p) {
+  var st = getDisplayPaymentStatus(p), total = payTotal(p), rec = payNum(p.amount_received), owes = payOwes(p);
+  if (st === 'Bezahlt' && rec <= 0) rec = total;
+  var none = total <= 0 || p.withdraw === 'Ja' || ['Kostenlos', 'Rückerstattung', 'Abgesagt'].indexOf(st) >= 0;
+  return { no_payment: !owes, pay_open: owes && rec <= 0, pay_part: owes && rec > 0, pay_done: !owes && !none,
+    pay_total: total.toFixed(2), pay_received: rec.toFixed(2), pay_rest: (owes ? payRest(p) : 0).toFixed(2) };
 }
 function payStatusMatch(p, filter) { return filter === '__open__' ? payOwes(p) : getDisplayPaymentStatus(p) === filter; }
 
@@ -19335,6 +19346,7 @@ function updateEventSelects() {
     }).join('');
     // Restore previous value if still valid
     sel.value = currentVal;
+    if (id === 'f_events' && currentVal && sel.value !== currentVal) { sel.add(new Option(currentVal + ' (nicht mehr in der Liste)', currentVal)); sel.value = currentVal; }
   });
 }
 
