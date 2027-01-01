@@ -275,7 +275,7 @@
           <div class="form-group cnew"><label for="c_lastname" data-i18n="f_lastname"></label><input type="text" id="c_lastname" /></div>
           <div class="form-group cnew"><label for="c_firstname" data-i18n="f_firstname"></label><input type="text" id="c_firstname" /></div>
           <div class="form-group" id="c_member_id_wrap"><label for="c_member_id" data-i18n="c_esid"></label><input type="text" id="c_member_id" placeholder="e.g. ES473686007" /><div class="esid-hint" data-i18n="f_member_id_hint"></div></div>
-          <div class="form-group cnew"><label for="c_role" data-i18n="f_role"></label><select id="c_role"></select></div>
+          <div class="form-group cnew"><label for="c_role" data-i18n="f_role"></label><select id="c_role" onchange="populateCompanionPackages()"></select></div>
           <div class="form-group cnew"><label for="c_pass" data-i18n="c_pass"></label><select id="c_pass" onchange="populateCompanionPackages()"><option value="Adult Pass">Adult Pass</option><option value="Supporter">Supporter</option></select></div>
           <div class="form-group cnew"><label for="c_country" data-i18n="f_country"></label><select id="c_country"></select></div>
           <div class="form-group cnew"><label for="c_dob" data-i18n="f_dob"></label><input type="date" id="c_dob" /></div>
@@ -1372,10 +1372,16 @@ function populateCompanionSelects() {
 // Adult Pass → Erwachsenen-Packages, Supporter → eigene Supporter-Packages, falls vorhanden
 function companionPackages() {
   var has = function(p, w) { return (p.category || '').toLowerCase().indexOf(w) !== -1; };
-  var adult = packagesData.filter(function(p) { return has(p, 'adult') && p.code !== 'T' && pkgBookable(p); });
-  if (v('c_pass') !== 'Supporter') return adult;
-  var sup = packagesData.filter(function(p) { return has(p, 'supporter') && p.code !== 'T' && pkgBookable(p); });
-  return sup.length ? sup : adult;
+  // Packages mit zugeordneten Rollen: nur die Rolle zählt. Alle anderen wie bisher nach Kategorie.
+  var role = v('c_role'), fixed = packagesData.filter(function(p) {
+    return pkgBookable(p) && Array.isArray(p.online_roles) && (role ? [role] : COMPANION_ROLES).some(function(r) { return p.online_roles.indexOf(r) !== -1; });
+  });
+  var byOrder = function(list) { return packagesData.filter(function(p) { return list.indexOf(p) !== -1 || fixed.indexOf(p) !== -1; }); };
+  var auto = packagesData.filter(function(p) { return !Array.isArray(p.online_roles) && p.code !== 'T' && pkgBookable(p); });
+  var adult = auto.filter(function(p) { return has(p, 'adult'); });
+  if (v('c_pass') !== 'Supporter') return byOrder(adult);
+  var sup = auto.filter(function(p) { return has(p, 'supporter'); });
+  return byOrder(sup.length ? sup : adult);
 }
 function populateCompanionPackages() {
   var sel = document.getElementById('c_package'), cur = sel.value, list = companionPackages();
@@ -1862,6 +1868,13 @@ function populateEventsSelect() {
 
 // In der Package-Verwaltung für die Online-Anmeldung ausgeblendet? (Spalte fehlt = wählbar)
 function pkgBookable(p) { return p.online_bookable !== false; }
+// Sind dem Package in der Verwaltung Rollen zugeordnet, zählen nur diese. Sonst entscheidet wie bisher die Kategorie.
+function pkgForRole(p, role, filterWord) {
+  if (!pkgBookable(p)) return false;
+  if (Array.isArray(p.online_roles) && role) return p.online_roles.indexOf(role) !== -1;
+  var c = (p.category || '').toLowerCase();
+  return !filterWord || c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1);
+}
 function populatePackageSelect() {
   var sel = document.getElementById('r_package');
   var cur = sel.value;
@@ -1869,8 +1882,7 @@ function populatePackageSelect() {
   var filterWord = null, emptyMsg = t('hint_no_packages');
   if (role === 'Player') { filterWord = 'player'; emptyMsg = t('hint_no_player_packages'); }
   else if (ADULT_ROLES.indexOf(role) !== -1) { filterWord = 'adult'; emptyMsg = t('hint_no_adult_packages'); }
-  var list = filterWord ? packagesData.filter(function(p) { var c = (p.category || '').toLowerCase(); return c.indexOf(filterWord) !== -1 || (role === 'Supporter' && c.indexOf('supporter') !== -1); }) : packagesData;
-  list = list.filter(pkgBookable);
+  var list = packagesData.filter(function(p) { return pkgForRole(p, role, filterWord); });
 
   // Änderungslink: das gebuchte Package bleibt wählbar, auch wenn es sonst nicht (mehr) angeboten wird
   if (storedReg && storedReg.package && role === storedReg.role && !list.some(function(p) { return p.code === storedReg.package; })) {

@@ -1497,6 +1497,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
         <div class="page-header"><h2>Package-Verwaltung</h2>
           <button class="btn" onclick="openLoadTemplateModal()">📥 Aus Vorlage laden</button>
           <button class="btn" onclick="openPackageTemplatesModal()">📦 Vorlagen verwalten</button>
+          <button class="btn" onclick="openPackageRoles()">👥 Rollen zuordnen</button>
           <button class="btn primary" onclick="openPackageModal()">+ Neues Package</button>
         </div>
         <p style="font-size:13px;color:var(--text2);margin:-8px 0 16px">
@@ -8685,7 +8686,8 @@ async function loadPackages() {
   populatePackageSelect();
   document.getElementById('packagesTable').innerHTML = packagesData.length ? packagesData.map((p, idx) => `
     <tr>
-      <td><label style="display:flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;font-size:12px;color:${p.online_bookable === false ? 'var(--text3)' : 'var(--green)'}" title="Bestimmt, ob dieses Package in der Einzel- und Gruppenanmeldung zur Auswahl steht"><input type="checkbox" aria-label="${esc(p.code)} online wählbar" style="width:16px;height:16px" ${p.online_bookable === false ? '' : 'checked'} onchange="setPackageOnline('${p.id}', this.checked)" /> ${p.online_bookable === false ? 'ausgeblendet' : 'wählbar'}</label>${!p.event_id && currentEventId ? '<div style="font-size:10px;color:var(--amber)">gilt für alle Events</div>' : ''}</td>
+      <td><label style="display:flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;font-size:12px;color:${p.online_bookable === false ? 'var(--text3)' : 'var(--green)'}" title="Bestimmt, ob dieses Package in der Einzel- und Gruppenanmeldung zur Auswahl steht"><input type="checkbox" aria-label="${esc(p.code)} online wählbar" style="width:16px;height:16px" ${p.online_bookable === false ? '' : 'checked'} onchange="setPackageOnline('${p.id}', this.checked)" /> ${p.online_bookable === false ? 'ausgeblendet' : 'wählbar'}</label>${!p.event_id && currentEventId ? '<div style="font-size:10px;color:var(--amber)">gilt für alle Events</div>' : ''}
+        ${p.online_bookable === false ? '' : '<div style="font-size:11px;color:var(--text2);margin-top:3px;min-width:90px">' + (pkgRolesOf(p).map(esc).join(', ') || '<span style="color:var(--amber)">keine Rolle zugeordnet</span>') + '</div>'}</td>
       <td>
         <input type="number" value="${p.sort_order||0}" style="width:60px;font-size:12px;padding:4px 6px" onchange="setPackageOrder('${p.id}', this.value)" title="Reihenfolge – kleinere Zahl erscheint weiter oben" />
       </td>
@@ -8707,15 +8709,71 @@ async function loadPackages() {
   renderPackageOnlineInfo();
 }
 
+// ---- Welche Rolle darf welches Package online wählen? ----
+function pkgRoleCat(r) { return (roleCodeConfigCache[r] || ROLE_CODE_CONFIG_DEFAULTS[r] || {}).category || 'adult'; }
+// Alle Rollen wie in den Formularen (dort kommt Supporter immer dazu): Spieler, Begleitung, Tournament Team
+function pkgRoleList() {
+  var l = personRolesCache.slice(); if (l.indexOf('Supporter') < 0) l.push('Supporter');
+  var o = { player: 0, adult: 1, official: 2 };
+  return l.map(function(r, i) { return [r, i]; }).sort(function(a, b) { return o[pkgRoleCat(a[0])] - o[pkgRoleCat(b[0])] || a[1] - b[1]; }).map(function(x) { return x[0]; });
+}
+// Ohne eigene Zuordnung gilt die Kategorie, genau wie pkgForRole() in den Formularen
+function pkgRolesOf(p) {
+  if (Array.isArray(p.online_roles)) return pkgRoleList().filter(function(r) { return p.online_roles.indexOf(r) >= 0; });
+  var c = (p.category || '').toLowerCase();
+  return pkgRoleList().filter(function(r) {
+    var w = r === 'Player' ? 'player' : pkgRoleCat(r) !== 'player' ? 'adult' : '';
+    return !w || c.indexOf(w) >= 0 || (r === 'Supporter' && c.indexOf('supporter') >= 0);
+  });
+}
+function openPackageRoles() {
+  if (!packagesData.length) { toast('Noch keine Packages vorhanden'); return; }
+  if (!('online_roles' in packagesData[0])) { alert('Bitte zuerst die Datei sql-packages-waehlbar.sql in Supabase ausführen und die Seite neu laden.'); return; }
+  var old = document.getElementById('pkgRolesModal'); if (old) old.remove();
+  var roles = pkgRoleList(), names = { player: 'Spieler', adult: 'Begleitung', official: 'Tournament Team' }, head = '', i = 0;
+  while (i < roles.length) { var c = pkgRoleCat(roles[i]), n = 0; while (i + n < roles.length && pkgRoleCat(roles[i + n]) === c) n++; head += '<th colspan="' + n + '" style="text-align:center;border-left:1px solid var(--border2)">' + names[c] + '</th>'; i += n; }
+  var first = function(x) { return x === 0 || pkgRoleCat(roles[x]) !== pkgRoleCat(roles[x - 1]) ? 'border-left:1px solid var(--border2);' : ''; };
+  var m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'pkgRolesModal';
+  m.innerHTML = '<div class="modal" role="dialog" aria-label="Rollen zuordnen" style="width:1000px;max-width:96vw"><button class="modal-close" aria-label="Schließen" onclick="document.getElementById(\'pkgRolesModal\').remove()">×</button>'
+    + '<h2 style="margin-bottom:6px">Wer darf welches Package wählen?</h2><p style="font-size:13px;color:var(--text2);margin-bottom:12px">Gilt für die Einzel- und Gruppenanmeldung dieses Events. Vorbelegt ist, was bisher gilt. In der Teilnehmerverwaltung kannst du weiterhin jedes Package vergeben.</p>'
+    + '<div class="table-wrap" style="max-height:58vh;overflow:auto"><table><thead><tr><th></th>' + head + '</tr><tr><th>Package</th>' + roles.map(function(r, x) { return '<th style="text-align:center;' + first(x) + '">' + esc(r) + '</th>'; }).join('') + '</tr></thead><tbody>'
+    + packagesData.map(function(p) {
+        var has = pkgRolesOf(p), off = p.online_bookable === false;
+        return '<tr><td><span class="badge">' + esc(p.code) + '</span> <span style="font-size:12px;color:var(--text2)">' + esc(p.category || '') + ' · ' + fmt(p.price) + '</span>' + (off ? '<div style="font-size:11px;color:var(--text3)">online ausgeblendet</div>' : '') + (!p.event_id && currentEventId ? '<div style="font-size:11px;color:var(--amber)">gilt für alle Events</div>' : '') + '</td>'
+          + roles.map(function(r, x) { return '<td style="text-align:center;padding:0;' + first(x) + '"><label style="display:block;padding:11px 8px;cursor:pointer"><input type="checkbox" class="pr-cb" data-id="' + esc(p.id) + '" data-role="' + esc(r) + '" aria-label="' + esc(p.code + ' für ' + r) + '" style="width:16px;height:16px" ' + (has.indexOf(r) >= 0 ? 'checked' : '') + ' onchange="updatePackageRoles()" /></label></td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div><div id="prWarn" style="font-size:13px;color:var(--amber);margin-top:10px;min-height:20px"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" onclick="document.getElementById(\'pkgRolesModal\').remove()">Abbrechen</button><button class="btn primary" id="prSave" onclick="savePackageRoles()">Speichern</button></div></div>';
+  document.body.appendChild(m); updatePackageRoles();
+}
+function packageRolesPicked(p) { return Array.from(document.querySelectorAll('.pr-cb:checked')).filter(function(c) { return c.dataset.id === String(p.id); }).map(function(c) { return c.dataset.role; }); }
+function updatePackageRoles() {
+  var on = {}; packagesData.forEach(function(p) { if (p.online_bookable !== false) packageRolesPicked(p).forEach(function(r) { on[r] = 1; }); });
+  var miss = pkgRoleList().filter(function(r) { return !on[r]; });
+  document.getElementById('prWarn').textContent = miss.length ? '⚠ Noch kein Package wählbar für: ' + miss.join(', ') : '';
+}
+async function savePackageRoles() {
+  var ch = packagesData.map(function(p) { return { p: p, roles: packageRolesPicked(p) }; }).filter(function(x) { return x.roles.join('|') !== pkgRolesOf(x.p).join('|'); });
+  if (!ch.length) { document.getElementById('pkgRolesModal').remove(); toast('Keine Änderungen'); return; }
+  var all = ch.filter(function(x) { return !x.p.event_id && currentEventId; });
+  if (all.length && !confirm('Diese Packages sind keinem Event zugeordnet, die Änderung gilt dort für alle Events: ' + all.map(function(x) { return x.p.code; }).join(', ') + '. Fortfahren?')) return;
+  var b = document.getElementById('prSave'), errs = []; b.disabled = true;
+  for (var i = 0; i < ch.length; i++) {
+    var r = await db.from('packages').update({ online_roles: ch[i].roles }).eq('id', ch[i].p.id).select('id');
+    if (r.error || !(r.data || []).length) errs.push(ch[i].p.code + ': ' + (r.error ? r.error.message : 'nicht gespeichert, fehlt die Berechtigung?'));
+  }
+  await loadPackages();
+  if (errs.length) { b.disabled = false; alert('Nicht gespeichert:\n' + errs.join('\n')); return; }
+  document.getElementById('pkgRolesModal').remove(); toast('✅ Rollen gespeichert');
+}
+
 // Übersicht und Warnung, falls für Spieler oder Erwachsene online nichts mehr wählbar ist
 function renderPackageOnlineInfo() {
   var el = document.getElementById('pkgOnlineInfo'); if (!el) return;
   if (!packagesData.length) { el.innerHTML = ''; return; }
   var on = packagesData.filter(function(p) { return p.online_bookable !== false; });
-  var has = function(w) { return on.some(function(p) { return (p.category || '').toLowerCase().indexOf(w) >= 0; }); };
-  var miss = [['player', 'Spieler'], ['adult', 'Erwachsene (Coach, Eltern, Supporter)']].filter(function(x) { return !has(x[0]); }).map(function(x) { return x[1]; });
+  var miss = pkgRoleList().filter(function(r) { return !on.some(function(p) { return pkgRolesOf(p).indexOf(r) >= 0; }); });
   el.innerHTML = '<strong>' + on.length + ' von ' + packagesData.length + '</strong> Packages sind in der Online-Anmeldung wählbar.'
-    + (miss.length ? '<div style="color:var(--amber);margin-top:4px">⚠ Kein Package wählbar für: ' + miss.join(' und ') + '. Diese Personen können sich online nicht anmelden.</div>' : '');
+    + (miss.length ? '<div style="color:var(--amber);margin-top:4px">⚠ Kein Package wählbar für: ' + miss.map(esc).join(', ') + '. Wer eine dieser Rollen hat, findet in der Online-Anmeldung kein Package.</div>' : '');
 }
 async function setPackageOnline(id, on) {
   var p = packagesData.find(function(x) { return x.id === id; }); if (!p) return;
@@ -8762,6 +8820,7 @@ async function saveAsTemplate(packageId) {
     transport: p.transport, meal_included: p.meal_included, entry_included: p.entry_included, price: p.price
   };
   if (p.short_code_no_meal) row.short_code_no_meal = p.short_code_no_meal;
+  if (Array.isArray(p.online_roles)) row.online_roles = p.online_roles;
   var r = await db.from('package_templates').insert(row);
   if (r.error) { toast('⚠️ Fehler: ' + r.error.message); return; }
   toast('✅ "' + p.code + '" als Vorlage gespeichert');
@@ -8804,6 +8863,7 @@ async function loadTemplateIntoEvent(templateId) {
     transport: t.transport, meal_included: t.meal_included, entry_included: t.entry_included, price: t.price
   };
   if (t.short_code_no_meal) row.short_code_no_meal = t.short_code_no_meal;
+  if (Array.isArray(t.online_roles)) row.online_roles = t.online_roles;
   var r = await db.from('packages').insert(row);
   if (r.error) { toast('⚠️ Fehler: ' + r.error.message); return; }
   toast('✅ "' + t.code + '" in dieses Event geladen');
