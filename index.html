@@ -903,7 +903,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
                 <div class="form-group"><label>Geburtsdatum</label><input type="date" id="f_dob" oninput="calcAgeCheck();syncLetterLinkedField('f_dob')" onchange="calcAgeCheck();syncLetterLinkedField('f_dob')" /></div>
                 <div class="form-group"><label>Reisepass-Nr.</label><input type="text" id="f_passport_id" placeholder="Passport ID" oninput="syncLetterLinkedField('f_passport_id')" /></div>
                 <div class="form-group"><label>Geschlecht</label><select id="f_gender" onchange="calcAgeCheck()"><option value="">–</option><option>Männlich</option><option>Weiblich</option><option>Divers</option></select></div>
-                <div class="form-group"><label>Member ID / ESF</label><input type="text" id="f_member_id" placeholder="Member-Nr." /></div>
+                <div class="form-group"><label>Member ID / ESF</label><input type="text" id="f_member_id" placeholder="Member-Nr." oninput="updateEsidRequested()" /><label id="f_esid_req_wrap" style="display:none;align-items:center;gap:7px;margin-top:6px;font-size:12px;cursor:pointer"><input type="checkbox" id="f_esid_requested" style="width:auto" /> ESID ist beantragt, wird nachgereicht</label></div>
                 <div class="form-group"><label>National ID (optional)</label><input type="text" id="f_national_id" placeholder="Nationale ID" oninput="clearIdHint('f_national_id_hint')" onblur="checkEntryIdUnique('national_id', this.value, 'f_national_id_hint')" /><div id="f_national_id_hint" style="font-size:11px;margin-top:3px"></div></div>
                 <div class="form-group"><label>WSF Spin (optional)</label><input type="text" id="f_wsf_spin" placeholder="WSF SPIN ID" oninput="clearIdHint('f_wsf_spin_hint')" onblur="checkEntryIdUnique('wsf_spin', this.value, 'f_wsf_spin_hint')" /><div id="f_wsf_spin_hint" style="font-size:11px;margin-top:3px"></div></div>
                 <div class="form-group"><label>Verein</label><input type="text" id="f_verein" placeholder="Vereinsname" /></div>
@@ -1307,12 +1307,12 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           <div class="card-body">
             <div class="form-grid">
 
-              <div class="form-group"><label>Coach</label>
+              <div class="form-group"><label>Begleitperson (Coach, Eltern, Supporter)</label>
                 <select id="f_coach_name" onchange="onEntryCoachSelect()">
-                  <option value="">– Coach wählen –</option>
+                  <option value="">– Begleitperson wählen –</option>
                 </select>
               </div>
-              <div class="form-group"><label>Coach ESID</label>
+              <div class="form-group"><label>ESID der Begleitperson</label>
                 <input type="text" id="f_coach_esid" placeholder="wird automatisch eingetragen" readonly style="color:var(--text2);background:var(--bg2)" />
               </div>
               <div class="form-group"><label>🏆 Platzierung / Endergebnis</label>
@@ -3764,9 +3764,9 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
         <div class="form-group"><label>National ID (optional)</label><input type="text" id="personNationalId" placeholder="Nationale ID" oninput="clearIdHint('personNationalIdHint')" onblur="checkPersonIdUnique('national_id', this.value, 'personNationalIdHint')" /><div id="personNationalIdHint" style="font-size:11px;margin-top:3px"></div></div>
         <div class="form-group"><label>WSF Spin (optional)</label><input type="text" id="personWsfSpin" placeholder="WSF SPIN ID" oninput="clearIdHint('personWsfSpinHint')" onblur="checkPersonIdUnique('wsf_spin', this.value, 'personWsfSpinHint')" /><div id="personWsfSpinHint" style="font-size:11px;margin-top:3px"></div></div>
         <div class="form-group"><label>Reisepass-Nr.</label><input type="text" id="personPassportId" placeholder="Passport ID" /></div>
-        <div class="form-group" style="grid-column:1/-1"><label>Coach auswählen</label>
+        <div class="form-group" style="grid-column:1/-1"><label>Begleitperson (Coach, Eltern, Supporter)</label>
           <select id="personCoachName" onchange="onPersonCoachSelect()" style="width:100%">
-            <option value="">– Coach wählen –</option>
+            <option value="">– Begleitperson wählen –</option>
           </select>
           <input type="hidden" id="personCoachEsid" value="" />
         </div>
@@ -7988,7 +7988,20 @@ function calcTotal() {
   updateTotalBreakdown();
 }
 
+// „ESID ist beantragt“ gibt es wie in den Anmeldeformularen nur für Trainer, Eltern und Supporter.
+function updateEsidRequested() {
+  var ok = ESID_LATER_ROLES.indexOf(v('role')) >= 0 && !v('member_id');
+  document.getElementById('f_esid_req_wrap').style.display = ok ? 'flex' : 'none';
+  return ok && document.getElementById('f_esid_requested').checked;
+}
+// Die Einzelanmeldung speichert das Häkchen nicht mit. Ohne ESID kommt man dort als Erwachsener
+// aber nur mit gesetztem Häkchen durch, deshalb zählt eine Online-Anmeldung ohne ESID als „beantragt“.
+function esidWasRequested(p) {
+  return !p.member_id && ESID_LATER_ROLES.indexOf(p.role) >= 0 && (p.esid_pending === true || p.entry_source === 'self');
+}
+var ESID_LATER_ROLES = ['Coach', 'Parent', 'Supporter'];
 function updateRoleFields() {
+  updateEsidRequested();
   // Hinweis: das frühere Eingabefeld f_entry_fee wurde entfernt; die dazugehörige
   // Zuweisung ("ef.value = ...") referenzierte eine nicht mehr existierende Variable
   // und warf bei jedem Rollenwechsel einen Fehler, der die Ausführung danach abbrach
@@ -8036,6 +8049,8 @@ function clearForm() {
   var _ces = document.getElementById('f_entry_source'); if (_ces) { _ces.value = 'admin'; _ces.dataset.orig = ''; }
   var _cem = document.getElementById('entryIntakeMeta'); if (_cem) _cem.innerHTML = '🔒 Wird beim Anlegen automatisch gesetzt und ändert sich beim Bearbeiten nicht. Bei neuen Teilnehmern leer lassen = jetzt.';
   setPlacementValue('');
+  setEntryCompanion();
+  document.getElementById('f_esid_requested').checked = false; updateEsidRequested();
   /* f_entry_fee removed */
   const exprCb = document.getElementById('f_express'); if (exprCb) exprCb.checked = false;
   const mealCb = document.getElementById('f_meal_plus'); if (mealCb) mealCb.checked = false;
@@ -8113,7 +8128,8 @@ async function editEntry(id) {
   if (!p) return;
   document.getElementById('editingId').value = id;
   document.getElementById('entryFormTitle').textContent = `Bearbeiten: ${p.lastname}, ${p.firstname}`;
-  const map = {group_tp:'group_tp',lastname:'lastname',firstname:'firstname',country:'country',mobile:'mobile',email:'email',member_id:'member_id',passport_id:'passport_id',coach_name:'coach_name',coach_esid:'coach_esid',payment_link:'payment_link',memo:'memo',hotel:'hotel',room_number:'room_number',shirt_color:'shirt_color',flight_in:'flight_in',flight_out:'flight_out',batch:'batch',total:'total',penalty:'penalty',travel_amount:'travel_amount',nf_federation:'nf_federation',nf_trainer_name:'nf_trainer_name',nf_trainer_phone:'nf_trainer_phone',nf_trainer_mobile:'nf_trainer_mobile',nf_trainer_email:'nf_trainer_email',nf_office_phone:'nf_office_phone',nf_office_mobile:'nf_office_mobile',nf_office_email:'nf_office_email',emergency_name:'emergency_name',emergency_phone:'emergency_phone',emergency_email:'emergency_email',medical_allergies:'medical_allergies',medical_medications:'medical_medications',medical_notes:'medical_notes',verein:'verein',bundesland:'bundesland',national_id:'national_id',wsf_spin:'wsf_spin',endorsement_status:'endorsement_status',endorsement_date:'endorsement_date',endorsement_notes:'endorsement_notes',endorsement_pdf_url:'endorsement_pdf_url',endorsement_reason:'endorsement_reason'};
+  setEntryCompanion(p.coach_name, p.coach_esid, p.companion_id);
+  const map = {group_tp:'group_tp',lastname:'lastname',firstname:'firstname',country:'country',mobile:'mobile',email:'email',member_id:'member_id',passport_id:'passport_id',payment_link:'payment_link',memo:'memo',hotel:'hotel',room_number:'room_number',shirt_color:'shirt_color',flight_in:'flight_in',flight_out:'flight_out',batch:'batch',total:'total',penalty:'penalty',travel_amount:'travel_amount',nf_federation:'nf_federation',nf_trainer_name:'nf_trainer_name',nf_trainer_phone:'nf_trainer_phone',nf_trainer_mobile:'nf_trainer_mobile',nf_trainer_email:'nf_trainer_email',nf_office_phone:'nf_office_phone',nf_office_mobile:'nf_office_mobile',nf_office_email:'nf_office_email',emergency_name:'emergency_name',emergency_phone:'emergency_phone',emergency_email:'emergency_email',medical_allergies:'medical_allergies',medical_medications:'medical_medications',medical_notes:'medical_notes',verein:'verein',bundesland:'bundesland',national_id:'national_id',wsf_spin:'wsf_spin',endorsement_status:'endorsement_status',endorsement_date:'endorsement_date',endorsement_notes:'endorsement_notes',endorsement_pdf_url:'endorsement_pdf_url',endorsement_reason:'endorsement_reason'};
   Object.entries(map).forEach(([k,v]) => {
     const el = document.getElementById('f_'+k);
     if (!el) return;
@@ -8208,6 +8224,10 @@ async function editEntry(id) {
   populateRoomDropdown();
   ['arrival_time','departure_time'].forEach(f => { const el = document.getElementById('f_'+f); if (el) el.value = p[f]||''; });
   ['gender','role','events','shirt','payment_status','visa','mahnung','meal_plus','airport_plus','ams_bus','tp_check','room_type','airport_pickup_location'].forEach(f => { const el = document.getElementById('f_'+f); if (el) el.value = p[f]||''; });
+  // Rolle, die in den Einstellungen fehlt (z.B. Supporter), nicht beim Speichern verlieren
+  var _roleSel = document.getElementById('f_role');
+  if (p.role && _roleSel.value !== p.role) { _roleSel.add(new Option(p.role, p.role)); _roleSel.value = p.role; }
+  document.getElementById('f_esid_requested').checked = esidWasRequested(p); updateEsidRequested();
   // Anreise-Art: Liste kommt aus den Einstellungen; ein gespeicherter Wert, der dort
   // inzwischen fehlt, bleibt als Option erhalten und geht beim Speichern nicht verloren.
   updateTravelModeSelect(p.ams_bus || '');
@@ -8302,17 +8322,6 @@ async function editEntry(id) {
   nav('entry');
   document.getElementById('f_package_price').value = p.package_price||'';
   document.getElementById('f_shirt_qty') && (document.getElementById('f_shirt_qty').value = p.shirt_qty||1);
-  // Load coaches and set selected coach
-  await loadCoachDropdown();
-  if (p.coach_name) {
-    const sel = document.getElementById('f_coach_select');
-    for (const opt of sel.options) {
-      if (opt.getAttribute('data-name') === p.coach_name) {
-        sel.value = opt.value;
-        break;
-      }
-    }
-  }
   // Set hotel after dropdown loaded
   await populateHotelDropdowns();
   const hotelSel = document.getElementById('f_hotel');
@@ -8339,8 +8348,9 @@ async function saveEntry() {
   const memberId = v('member_id');
   const package_ = v('package');
   if (!lastname || !firstname) { toast('⚠️ Nachname und Vorname sind Pflichtfelder'); return; }
-  if (!memberId) {
-    toast('⚠️ Member ID / ESID ist ein Pflichtfeld');
+  const esidRequested = updateEsidRequested();
+  if (!memberId && !esidRequested) {
+    toast(ESID_LATER_ROLES.indexOf(role) >= 0 ? '⚠️ Bitte ESID eintragen oder „ESID ist beantragt“ anhaken' : '⚠️ Member ID / ESID ist ein Pflichtfeld');
     document.getElementById('f_member_id').focus();
     document.getElementById('f_member_id').style.borderColor = 'var(--red)';
     setTimeout(function(){ document.getElementById('f_member_id').style.borderColor = ''; }, 3000);
@@ -8425,14 +8435,14 @@ async function saveEntry() {
     visa_date_of_expiry: document.getElementById('cl_date_of_expiry')&&document.getElementById('cl_date_of_expiry').value||null,
     confirmation_letter_type: (function(){ var el=document.getElementById('f_confirmation_letter_type'); if(!el) return null; return el.value || el.getAttribute('data-pending-value') || null; })(),
     confirmation_letter_price: parseFloat(document.getElementById('f_confirmation_letter_price')&&document.getElementById('f_confirmation_letter_price').value)||null,
-    member_id: v('member_id'), role, events: v('events'),
+    member_id: memberId || null, role, events: v('events'),
     national_id: v('national_id'), wsf_spin: v('wsf_spin'),
     endorsement_status: v('endorsement_status')||null, endorsement_date: v('endorsement_date')||null,
     endorsement_notes: v('endorsement_notes')||null, endorsement_pdf_url: v('endorsement_pdf_url')||null,
     endorsement_reason: v('endorsement_reason')||null,
     verein: v('verein'), bundesland: v('bundesland'),
     package: v('package'), package_price: n('package_price'), entry_fee: 0,
-    shirt: v('shirt'), shirt_color: v('shirt_color'), shirt_qty: parseInt(document.getElementById('f_shirt_qty')?.value)||1, coach_name: v('coach_name'), coach_esid: v('coach_esid'), placement: getPlacementValue(),
+    shirt: v('shirt'), shirt_color: v('shirt_color'), shirt_qty: parseInt(document.getElementById('f_shirt_qty')?.value)||1, coach_name: _entryComp.name, coach_esid: _entryComp.esid, placement: getPlacementValue(),
     payment_status: computedPaymentStatus, amount_received: n('amount_received'),
     payment_date: computedPaymentDate, total: n('total'),
     penalty: n('penalty'),
@@ -8475,6 +8485,9 @@ async function saveEntry() {
   let error;
   if (currentEventId) row.event_id = currentEventId;
   row.updated_at = new Date().toISOString();
+  // Nur eine neu gewählte Begleitperson ändert die feste Verknüpfung
+  if (_entryComp.touched && _companionReady) row.companion_id = _entryComp.pid;
+  if (_companionReady && ESID_LATER_ROLES.indexOf(role) >= 0) row.esid_pending = esidRequested;
 
   // Bestehender Teilnehmer: Foto/Ausweis nur schreiben, wenn im Formular geändert.
   if (id && !entryPhotoDirty && !entryPhotoFile) delete row.photo_url;
@@ -8534,6 +8547,12 @@ async function saveEntry() {
   if (error && /entry_date|entry_source/.test(error.message || '')) {
     delete row.entry_date; delete row.entry_source;
     toast('⚠️ Spalten für das Eingangsdatum fehlen – bitte SQL-Migration sql-eingangsdatum-import.sql ausführen.');
+    if (id) ({ error } = await db.from('participants').update(row).eq('id', id));
+    else ({ error } = await db.from('participants').insert(row));
+  }
+  // Fallback, falls sql-begleitperson.sql noch nicht ausgeführt wurde
+  if (error && /companion_id|esid_pending/.test(error.message || '')) {
+    delete row.companion_id; delete row.esid_pending;
     if (id) ({ error } = await db.from('participants').update(row).eq('id', id));
     else ({ error } = await db.from('participants').insert(row));
   }
@@ -15553,7 +15572,7 @@ async function openPersonModal(person) {
   if(document.getElementById('personPassportDocInput')) document.getElementById('personPassportDocInput').value='';
     await populateCoachDropdowns();
   var coachN = document.getElementById('personCoachName');
-  if (coachN) coachN.value = person && person.coach_name || '';
+  fillCompanionSelect(coachN, { name: person && person.coach_name || '', esid: person && person.coach_esid || '' });
   var coachEsid = document.getElementById('personCoachEsid');
   if (coachEsid) coachEsid.value = person && person.coach_esid || '';
   var coachE = document.getElementById('personCoachEsid'); if(coachE) coachE.value = person&&person.coach_esid||'';
@@ -16350,9 +16369,7 @@ async function importPersonToEntry(id) {
   window._entryPhotoUrl = p.photo_url || null;
   // Set coach from persons DB
   await populateCoachDropdowns();
-  var cnSel = document.getElementById('f_coach_name');
-  if (cnSel && p.coach_name) { cnSel.value = p.coach_name; onEntryCoachSelect(); }
-  if (p.coach_esid) { var ceEl = document.getElementById('f_coach_esid'); if (ceEl) ceEl.value = p.coach_esid; }
+  if (p.coach_name || p.coach_esid) { setEntryCompanion(p.coach_name, p.coach_esid); onEntryCoachSelect(); }
   setPlacementValue(p.placement || '');
   if(p.country) {
     // Gleiche robuste Zuordnung wie beim Bearbeiten eines Teilnehmers: manche Länder-Codes
@@ -19369,57 +19386,6 @@ function sendReportEmail() {
 
 
 
-// COACH DROPDOWN FROM PERSONS
-var personCoachesCache = [];
-
-async function loadCoachesFromPersons() {
-  // Load all persons and filter client-side for role containing 'coach'
-  var r = await db.from('persons')
-    .select('id,lastname,firstname,member_id,role')
-    .order('lastname');
-  var all = r.data || [];
-  personCoachesCache = all.filter(function(p) {
-    return p.role && p.role.toLowerCase().indexOf('coach') >= 0;
-  });
-  console.log('Coaches loaded:', personCoachesCache.length, personCoachesCache.map(function(c){return c.lastname+' ('+c.role+')';}));
-}
-
-async function populateCoachDropdowns() {
-  await loadCoachesFromPersons();
-  ['f_coach_name', 'personCoachName'].forEach(function(id) {
-    var sel = document.getElementById(id);
-    if (!sel) return;
-    var cur = sel.value;
-    sel.innerHTML = '<option value="">– Coach wählen –</option>';
-    personCoachesCache.forEach(function(c) {
-      var name = c.lastname + ', ' + c.firstname;
-      var opt = document.createElement('option');
-      opt.value = name;
-      opt.setAttribute('data-esid', c.member_id || '');
-      opt.textContent = name + (c.member_id ? ' (' + c.member_id + ')' : '');
-      sel.appendChild(opt);
-    });
-    if (cur) sel.value = cur;
-  });
-}
-
-function onPersonCoachSelect() {
-  var sel = document.getElementById('personCoachName');
-  var opt = sel && sel.options[sel.selectedIndex];
-  var esid = opt ? opt.getAttribute('data-esid') || '' : '';
-  var hidden = document.getElementById('personCoachEsid');
-  if (hidden) hidden.value = esid;
-}
-
-function onEntryCoachSelect() {
-  var sel = document.getElementById('f_coach_name');
-  var opt = sel && sel.options[sel.selectedIndex];
-  var esid = opt ? opt.getAttribute('data-esid') || '' : '';
-  var esidEl = document.getElementById('f_coach_esid');
-  if (esidEl) esidEl.value = esid;
-}
-
-
 // EMAIL REPORT MODAL
 var emailReportType = null;
 
@@ -19476,59 +19442,89 @@ function sendReportEmail() {
 
 
 
-// COACH DROPDOWN FROM PERSONS
-var personCoachesCache = [];
-
-async function loadCoachesFromPersons() {
-  // Query coaches from persons table - try both 'Coach' and case variations
-  var r = await db.from('persons').select('id,lastname,firstname,member_id,coach_esid,role')
-    .ilike('role','coach').order('lastname');
-  if (!r.data || !r.data.length) {
-    // Fallback: load all persons with role containing 'coach'
-    var r2 = await db.from('persons').select('id,lastname,firstname,member_id,coach_esid,role').order('lastname');
-    personCoachesCache = (r2.data||[]).filter(function(p){ return p.role && p.role.toLowerCase().indexOf('coach') >= 0; });
-  } else {
-    personCoachesCache = r.data;
-  }
+// BEGLEITPERSON WÄHLEN: alle Erwachsenen (beim Turnier angemeldet und aus der Personendatenbank)
+// Die Auswahl steht in _entryComp, nicht nur im Auswahlfeld: so geht beim Speichern nichts verloren,
+// auch wenn die Liste noch lädt oder der Name nicht (mehr) darin vorkommt.
+var _entryComp = { name: '', esid: '', pid: null, touched: false }, _compList = null, _compRun = 0;
+function compAdult(dob) {
+  var d = new Date(); d.setFullYear(d.getFullYear() - 18);
+  return String(dob).slice(0, 10) <= d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
-
-async function populateCoachDropdowns() {
-  await loadCoachesFromPersons();
-  ['f_coach_name', 'personCoachName'].forEach(function(id) {
-    var sel = document.getElementById(id);
-    if (!sel) return;
-    var cur = sel.value;
-    sel.innerHTML = '<option value="">– Coach wählen –</option>';
-    personCoachesCache.forEach(function(c) {
-      var name = c.lastname + ', ' + c.firstname;
-      var opt = document.createElement('option');
-      opt.value = name;
-      opt.setAttribute('data-esid', c.member_id || c.coach_esid || '');
-      opt.textContent = name + (c.member_id ? ' (' + c.member_id + ')' : '');
-      sel.appendChild(opt);
-    });
-    if (cur) sel.value = cur;
+async function loadAdultList() {
+  var parts = currentEventId ? await loadAllEventRows('*') : [], persons = [];
+  for (var from = 0; ; from += 1000) {
+    var r = await db.from('persons').select('id,lastname,firstname,member_id,role,country,dob').order('id').range(from, from + 999);
+    if (r.error) throw r.error;
+    persons = persons.concat(r.data || []);
+    if ((r.data || []).length < 1000) break;
+  }
+  var ids = {}, names = {}, groups = [[], [], []];
+  var add = function(g, x, pid) { groups[g].push({ name: rpName(x), esid: x.member_id || '', role: x.role || '', country: x.country || '', pid: pid }); };
+  var all = {}; parts.forEach(function(p) { all[p.id] = p; });
+  parts.filter(function(p) { return !rpIsOut(p); }).forEach(function(p) {
+    if (psEsid(p.member_id)) ids[psEsid(p.member_id)] = 1;
+    names[psName(p)] = p.member_id ? 1 : 2;   // 2 = ohne ESID angemeldet
+    if (p.role !== 'Player' && !(p.dob && !compAdult(p.dob))) add(0, p, p.id);
   });
+  persons.forEach(function(p) {
+    var id = psEsid(p.member_id), n = names[psName(p)];
+    if ((id && ids[id]) || n === 2 || (n && !id)) return;   // schon unter „angemeldet“ oder spielt selbst mit
+    var player = !p.role || p.role === 'Player';
+    if (p.dob ? !compAdult(p.dob) : player) return;
+    if (id) ids[id] = 1;
+    add(player ? 2 : 1, p, null);
+  });
+  groups.forEach(function(g) { g.sort(function(x, y) { return x.name.localeCompare(y.name, 'de'); }); });
+  return { groups: groups, all: all };
 }
-
+// cur: { name, esid, pid } der gespeicherten Auswahl. Steht sie nicht in der Liste, bleibt sie als eigene Zeile erhalten.
+function fillCompanionSelect(sel, cur) {
+  if (!sel) return;
+  var flat = [], L = _compList || { groups: [[], [], []], all: {} };
+  sel.innerHTML = '<option value="">– Begleitperson wählen –</option>' + ['Beim Turnier angemeldet', 'Personendatenbank (nicht angemeldet)', 'Personendatenbank: Spieler ab 18 (nicht angemeldet)'].map(function(t, g) {
+    return L.groups[g].length ? '<optgroup label="' + t + '">' + L.groups[g].map(function(c) {
+      flat.push(c);
+      return '<option value="' + esc(c.name) + '" data-esid="' + esc(c.esid) + '" data-pid="' + esc(c.pid || '') + '">' + esc([c.name, c.role, c.country, c.esid || 'ohne ESID'].filter(Boolean).join(' · ')) + '</option>';
+    }).join('') + '</optgroup>' : '';
+  }).join('');
+  if (!cur.name && !cur.esid && !cur.pid) { sel.selectedIndex = 0; return; }
+  var w = cpWords(cur.name).join(' '), same = function(c) { return cpWords(c.name).join(' ') === w; }, find = function(f) { return flat.findIndex(f); };
+  var i = cur.pid ? find(function(c) { return c.pid === cur.pid; }) : -1;
+  if (i < 0 && !cur.pid && w && cur.esid) i = find(function(c) { return same(c) && psEsid(c.esid) === psEsid(cur.esid); });
+  if (i < 0 && !cur.pid && w) i = find(same);
+  if (i >= 0) { sel.selectedIndex = i + 1; return; }
+  var linked = cur.pid && L.all[cur.pid], nm = linked ? rpName(linked) : cur.name || cur.esid || 'Verknüpfte Person';
+  var o = document.createElement('option'); o.value = cur.name || (linked ? nm : '');
+  o.setAttribute('data-esid', (linked && linked.member_id) || cur.esid || ''); o.setAttribute('data-pid', cur.pid || '');
+  o.textContent = nm + (linked && rpIsOut(linked) ? ' (abgemeldet)' : _compList ? ' (nicht in der Liste)' : '');
+  sel.insertBefore(o, sel.children[1] || null); sel.selectedIndex = 1;
+}
+async function populateCoachDropdowns() {
+  var run = ++_compRun;
+  try { var l = await loadAdultList(); if (run === _compRun) _compList = l; }
+  catch (e) { console.warn('Begleitpersonen', e); toast('Liste der Begleitpersonen konnte nicht geladen werden'); }
+  showEntryCompanion();
+  var ps = document.getElementById('personCoachName'), pe = document.getElementById('personCoachEsid');
+  fillCompanionSelect(ps, { name: ps ? ps.value : '', esid: pe ? pe.value : '' });
+}
+function showEntryCompanion() {
+  var sel = document.getElementById('f_coach_name'); if (!sel) return;
+  fillCompanionSelect(sel, _entryComp);
+  var o = sel.options[sel.selectedIndex], x = document.getElementById('f_coach_esid');
+  if (x) x.value = (o && o.getAttribute('data-esid')) || _entryComp.esid || '';
+}
+function setEntryCompanion(name, esid, pid, touched) {
+  _entryComp = { name: name || '', esid: esid || '', pid: pid || null, touched: !!touched };
+  showEntryCompanion();
+}
 function onEntryCoachSelect() {
-  var sel = document.getElementById('f_coach_name');
-  var opt = sel && sel.options[sel.selectedIndex];
-  var esid = opt ? opt.getAttribute('data-esid') || '' : '';
-  var esidEl = document.getElementById('f_coach_esid');
-  if (esidEl) esidEl.value = esid;
+  var sel = document.getElementById('f_coach_name'), o = sel.options[sel.selectedIndex];
+  _entryComp = { name: o ? o.value : '', esid: (o && o.getAttribute('data-esid')) || '', pid: (o && o.getAttribute('data-pid')) || null, touched: true };
+  document.getElementById('f_coach_esid').value = _entryComp.esid;
 }
-
 function onPersonCoachSelect() {
-  var sel = document.getElementById('personCoachName');
-  var opt = sel && sel.options[sel.selectedIndex];
-  var esid = opt ? opt.getAttribute('data-esid') || '' : '';
-  var esidEl = document.getElementById('personCoachEsid');
-  if (esidEl) esidEl.value = esid;
-  // Show selected coach info
-  if (opt && opt.value) {
-    toast('Coach: ' + opt.textContent.split('(')[0].trim());
-  }
+  var sel = document.getElementById('personCoachName'), o = sel && sel.options[sel.selectedIndex];
+  var x = document.getElementById('personCoachEsid'); if (x) x.value = (o && o.getAttribute('data-esid')) || '';
 }
 
 
