@@ -2798,7 +2798,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
           </div>
           <div class="card-body">
             <p style="font-size:13px;color:var(--text2);margin-bottom:10px">Diesen Text bekommen Spieler, die noch keine Begleitperson eingetragen haben. Verschickt wird er in der Teilnehmerliste unter <strong>🧑‍🤝‍🧑 Begleitpersonen</strong>. Er gilt nur für das gerade ausgewählte Turnier.</p>
-            <p style="font-size:12px;color:var(--text3);margin-bottom:12px">Platzhalter: <code>{firstname}</code> <code>{name}</code> Empfänger (bei Gruppen der Gruppenleiter), <code>{players}</code> betroffene Spieler, <code>{event}</code> Turnier, <code>{link}</code> Link zum Änderungsformular (Pflicht)</p>
+            <p style="font-size:12px;color:var(--text3);margin-bottom:12px">Platzhalter: <code>{firstname}</code> <code>{name}</code> Empfänger (bei Gruppen der Gruppenleiter), <code>{players}</code> betroffene Spieler, <code>{event}</code> Turnier, <code>{link}</code> Link zum Änderungsformular (Pflicht)<br>Link hinter einem Text: <code>[Modify your profile]({link})</code>. Allein in einer Zeile wird daraus ein Button. Dafür muss unten die eigene EmailJS-Vorlage eingetragen sein.</p>
             <div class="form-group" style="margin-bottom:12px"><label for="companionMailSubject">Betreff</label><input type="text" id="companionMailSubject" /></div>
             <div class="form-group" style="margin-bottom:12px"><label for="companionMailBody">Text</label><textarea id="companionMailBody" rows="13" style="width:100%;font-size:13px;font-family:inherit"></textarea></div>
             <div class="form-group" style="max-width:360px"><label for="companionMailTpl">EmailJS-Vorlage (Template-ID, max. 24 Zeichen)</label><input type="text" id="companionMailTpl" maxlength="24" placeholder="wie bei den Verbands-Zusatzmails" /></div>
@@ -17576,8 +17576,8 @@ var _companionMap = {}, _companionReady = true;
 var COMPANION_MAIL_DEFAULT = {
   subject: '{event}: accompanying person missing',
   body: 'Dear {firstname},\n\nthe registration for {event} does not yet include an accompanying person for:\n\n{players}\n\n'
-    + 'Every player needs an accompanying person at the tournament. This can be a parent, a coach or a supporter. Please open the registration with your personal link and add this person:\n\n{link}\n\n'
-    + 'If this person has no ESID yet, please apply for one at the European Squash Federation (https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52) and select "ESID has been requested" in the form.\n\n'
+    + 'Every player needs an accompanying person at the tournament. This can be a parent, a coach or a supporter. Please open the registration with your personal link and add this person:\n\n[Modify your profile]({link})\n\n'
+    + 'If this person has no ESID yet, please apply for one at the European Squash Federation ([ESID Request](https://esf.tournamentsoftware.com/member/createorganizationaccount.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52)) and select "ESID has been requested" in the form.\n\n'
     + 'Kind regards\nTournament Organisation'
 };
 var _cp = null; // { list, filter, sel, step, sending, stop, result }
@@ -17728,16 +17728,40 @@ async function _companionMailConfig() {
     if (x.key === 'companion_mail_tpl') cfg.ownTpl = String(x.value || '').trim();
     else { try { var o = JSON.parse(x.value); cfg.subject = o.subject || cfg.subject; cfg.body = o.body || cfg.body; } catch (e) {} }
   });
+  // Unveränderter alter Standardtext (Adressen offen im Text): neue Fassung mit Linktexten nehmen
+  if (cfg.body.replace(/\r/g, '').trim() === companionPlainOldDefault()) cfg.body = COMPANION_MAIL_DEFAULT.body;
   // Ohne eigene Vorlage: dieselbe wie bei den Verbands-Zusatzmails (Betreff und Text kommen von hier)
   cfg.tpl = cfg.ownTpl || _federationTplId || FEDERATION_TPL_DEFAULT;
   return cfg;
 }
 function companionFill(text, vars) { return String(text || '').replace(/\{(\w+)\}/g, function(m, k) { return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m; }); }
+function companionPlainOldDefault() { return COMPANION_MAIL_DEFAULT.body.replace(/\[[^\]\n]+\]\(([^()\s]+)\)/g, '$1'); }
+// [Linktext](Adresse) im Mailtext: Adresse darf {link} oder https://... sein
+var COMPANION_LINK_RE = /\[([^\[\]\n]+)\]\((\{link\}|https?:\/\/[^()\s]+)\)/g;
+function companionPlain(text, vars) { return companionFill(String(text || '').replace(COMPANION_LINK_RE, '$1: $2'), vars); }
+function companionHtml(text, vars) {
+  var h = function(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var a = function(url, label, btn) {
+    return '<a href="' + h(url) + '" target="_blank" style="' + (btn ? 'display:inline-block;background:#185FA5;color:#ffffff;font-weight:bold;text-decoration:none;padding:11px 22px;border-radius:6px' : 'color:#185FA5;text-decoration:underline') + '">' + h(label) + '</a>';
+  };
+  var plain = function(t) { // Text ohne Linktext; offene Adressen trotzdem anklickbar machen
+    return companionFill(t, vars).split(/(https?:\/\/[^\s<>"()]+)/).map(function(x, i) { return i % 2 ? a(x, x) : h(x).replace(/\n/g, '<br>\n'); }).join('');
+  };
+  return String(text || '').replace(/\r/g, '').split('\n').map(function(line) {
+    var out = '', pos = 0, m, re = new RegExp(COMPANION_LINK_RE.source, 'g');
+    while ((m = re.exec(line))) {
+      out += plain(line.slice(pos, m.index)) + a(companionFill(m[2], vars), companionFill(m[1], vars), line.trim() === m[0]);
+      pos = m.index + m[0].length;
+    }
+    return out + plain(line.slice(pos));
+  }).join('<br>\n');
+}
 async function _sendCompanionMail(cfg, to, vars) {
   var me = (currentUser && currentUser.email) || '';
   await emailjs.send(ADMIN_EMAILJS_SERVICE_ID, cfg.tpl, {
     to_email: to, to_name: vars.name, federation_name: '', participant_name: vars.players, participant_email: to, reply_to: me,
-    event_name: vars.event, subject: companionFill(cfg.subject, vars), message: companionFill(cfg.body, vars)
+    event_name: vars.event, subject: companionFill(cfg.subject, vars), message: companionPlain(cfg.body, vars),
+    message_html: companionHtml(cfg.body, vars)   // eigene EmailJS-Vorlage: {{{message_html}}}
   });
 }
 async function loadCompanionMailSettings() {
@@ -17767,7 +17791,7 @@ async function sendCompanionTestMail() {
   try {
     var c = await _companionMailConfig();
     c.subject = o.subject; c.body = o.body; c.tpl = o.ownTpl || _federationTplId || FEDERATION_TPL_DEFAULT;
-    await _sendCompanionMail(c, currentUser.email, { firstname: 'Max', name: 'Max Mustermann', players: '- Max Mustermann', event: currentEventName || 'the tournament', link: _adminBaseUrl() + 'registration-form.html (Testlink)' });
+    await _sendCompanionMail(c, currentUser.email, { firstname: 'Max', name: 'Max Mustermann', players: '- Max Mustermann', event: currentEventName || 'the tournament', link: _adminBaseUrl() + 'registration-form.html' });
     toast('📧 Testmail an ' + currentUser.email + ' gesendet');
   } catch (e) { alert('Testmail nicht möglich: ' + ((e && (e.text || e.message)) || e)); }
 }
