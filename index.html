@@ -363,7 +363,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.351 · Commit fe29f85 · 02.01.2027 19:45"><!--APP_VERSION-->v1.0.351 · 02.01.2027 19:45<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.348 · Commit 35a69a9 · 01.01.2027 23:06"><!--APP_VERSION-->v1.0.348 · 01.01.2027 23:06<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -5217,6 +5217,7 @@ function bcFillSelect(id, values, allLabel) {
 }
 
 async function loadBroadcastRecipients() {
+  await ensurePkgPrices();
   var role = document.getElementById('bc_role').value;
   var country = document.getElementById('bc_country').value.trim().toUpperCase();
   var payment = document.getElementById('bc_payment').value;
@@ -6445,6 +6446,7 @@ function nav(page) {
 
 // DASHBOARD
 async function loadDashboard() {
+  await ensurePkgPrices();
   await loadRoomOccupancy();
   let dashQuery = db.from('participants').select('*');
   if (currentEventId) dashQuery = dashQuery.eq('event_id', currentEventId);
@@ -7108,6 +7110,7 @@ function _adminRandomToken() {
 //   sendFed → Verbands-Zusatzmail ohne Rückfrage mitsenden (true) bzw. auslassen (false)
 // Rückgabe: true bei erfolgreichem Versand, sonst false.
 async function sendParticipantConfirmation(id, opts) {
+  await ensurePkgPrices();
   opts = opts || {};
   if (!id) return false;
   if (!_ensureEmailjs()) { toast('⚠ E-Mail-Dienst (EmailJS) nicht geladen – bitte Seite neu laden.'); return false; }
@@ -7692,6 +7695,7 @@ function sortByPayment(rows) {
   return rows;
 }
 async function loadParticipants() {
+  await ensurePkgPrices();
   if (_federationRules === null) { try { await _loadFederationRules(); } catch (e) {} }
   const search = document.getElementById('filterSearch').value.toLowerCase();
   const age = document.getElementById('filterAge').value;
@@ -8166,6 +8170,7 @@ function setPlacementValue(val) {
 }
 
 async function editEntry(id) {
+  await ensurePkgPrices();
   const { data: p } = await db.from('participants').select('*').eq('id', id).single();
   if (!p) return;
   document.getElementById('editingId').value = id;
@@ -8386,6 +8391,7 @@ async function editEntry(id) {
 }
 
 async function saveEntry() {
+  await ensurePkgPrices();
   const id = document.getElementById('editingId').value;
   const lastname = document.getElementById('f_lastname').value.trim();
   const firstname = document.getElementById('f_firstname').value.trim();
@@ -8433,6 +8439,7 @@ async function saveEntry() {
   }
   if (isWithdrawnSave && withdrawDateValSave) {
     var wdStatus = computeWithdrawPaymentStatus(new Date(withdrawDateValSave), n('amount_received'));
+    if (wdStatus === 'Ausstehend' && n('total') <= 0 && payFree({ package: v('package'), event_id: currentEventId })) wdStatus = 'Kostenlos';
     if (wdStatus) computedPaymentStatus = wdStatus;
   }
 
@@ -8724,6 +8731,7 @@ function formatPackageMealsDisplay(p) {
 }
 
 async function loadPackages() {
+  _pkgPrices = null;
   await loadPackagesData();
   populatePackageSelect();
   document.getElementById('packagesTable').innerHTML = packagesData.length ? packagesData.map((p, idx) => `
@@ -9282,6 +9290,7 @@ async function saveShuttleAssignments() {
 }
 
 async function loadHotel() {
+  await ensurePkgPrices();
   await populateHotelDropdowns();
   await ensureHotelRoomNoMap();
   const hotelSel = document.getElementById('hotelFilterSelect');
@@ -11728,6 +11737,7 @@ async function saveCardLink(send) {
 }
 
 async function loadPayments() {
+  await ensurePkgPrices();
   let q = db.from('participants').select('*').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   const { data } = await q;
@@ -12463,6 +12473,7 @@ async function exportWithdrawPDF() {
 // Zeigt alle Teilnehmer mit einem Letter Type, dessen Bezeichnung "Express" enthält (z.B.
 // "Confirmation Letter Express"), inklusive Gesamtsumme der Einnahmen daraus.
 async function getVisaExpressData() {
+  await ensurePkgPrices();
   var q = db.from('participants').select('*').ilike('confirmation_letter_type', '%express%').neq('withdraw','Ja').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   var r = await q;
@@ -12810,10 +12821,12 @@ function computeWithdrawPaymentStatus(withdrawDate, amountReceived) {
 function getDisplayPaymentStatus(p) {
   if (p && p.withdraw === 'Ja' && p.withdraw_date) {
     var computed = computeWithdrawPaymentStatus(new Date(p.withdraw_date), p.amount_received);
+    if (computed === 'Ausstehend' && payFree(p)) return 'Kostenlos';
     if (computed) return computed;
   }
   if (!p) return null;
   if (p.withdraw === 'Ja' || PAY_FIXED_STATUS.indexOf(p.payment_status) >= 0) return p.payment_status;
+  if (payFree(p)) return payNum(p.amount_received) > 0 ? 'Überzahlt' : 'Kostenlos';
   return autoPayStatus(p.payment_status, payTotal(p), p.amount_received);
 }
 
@@ -12835,11 +12848,36 @@ function autoPayStatus(stored, total, received) {
   return 'Ausstehend';
 }
 
+// Preise aller Packages (auch anderer Events), damit ein Package für 0 € überall als kostenlos erkannt wird.
+var _pkgPrices = null, _pkgPricesAt = 0;
+async function ensurePkgPrices() {
+  if (_pkgPrices && Date.now() - _pkgPricesAt < 300000) return;
+  try {
+    var m = {};
+    for (var from = 0; ; from += 1000) {
+      var r = await db.from('packages').select('code,price,event_id').order('id').range(from, from + 999);
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function(k) { m[(k.event_id || '') + '|' + k.code] = k.price; });
+      if ((r.data || []).length < 1000) break;
+    }
+    _pkgPrices = m; _pkgPricesAt = Date.now();
+  } catch (e) { console.warn('Package-Preise', e); }
+}
+// Kostet das gebuchte Package 0 € und ist auch sonst nichts kostenpflichtig gebucht (Meal, Letter, Express)?
+// Ist der Preis unbekannt, gilt es nicht als kostenlos.
+function payFree(p) {
+  if (!p || !p.package || payNum(computeParticipantTotal(p)) > 0) return false;
+  var m = _pkgPrices || {}, k = (p.event_id || '') + '|' + p.package, price = k in m ? m[k] : m['|' + p.package];
+  if (price === undefined) price = p.package_price;
+  return price !== null && price !== undefined && price !== '' && payNum(price) <= 0;
+}
+
 // Gültiger Gesamtbetrag. Nach einem Package-Wechsel über den Link des Spielers kann der
 // gespeicherte Gesamtbetrag veraltet sein (oder ganz fehlen), dann zählen die Einzelposten.
 function payTotal(p) {
   var s = payNum(p.total), c = payNum(computeParticipantTotal(p));
   if (s <= 0) return c;
+  if (payFree(p)) return 0;                                               // auf ein kostenloses Package gewechselt
   if (payNum(p.package_price) <= 0 || c <= 0 || Math.abs(s - c) < 0.01) return s;
   if (Math.abs(s - payNum(c + payNum(p.entry_fee))) < 0.01) return s;      // Altbestand mit getrennter Meldegebühr
   if (p.express === 'Ja' && !(visaExpressFee > 0)) return s;              // Express-Gebühr nicht geladen
@@ -12890,7 +12928,7 @@ var _payFormStored = null, _payFormLegacyPaid = false;
 function initPaymentForm(p) {
   var st = p ? p.payment_status : null, mode = document.getElementById('f_payment_mode');
   // U/T und OFFICIAL sind automatisch kostenlos. Wechselt das Package, rechnet der Status wieder mit.
-  var autoFree = p && st === 'Kostenlos' && (['U', 'T'].indexOf(p.package) >= 0 || p.events === 'OFFICIAL');
+  var autoFree = p && st === 'Kostenlos' && (['U', 'T'].indexOf(p.package) >= 0 || p.events === 'OFFICIAL' || payFree(p));
   if (mode) mode.value = (!autoFree && PAY_FIXED_STATUS.indexOf(st) >= 0) ? st : 'auto';
   _payFormStored = p ? (PAY_FIXED_STATUS.indexOf(st) >= 0 ? 'Ausstehend' : (st || 'Neu')) : 'Ausstehend';
   _payFormLegacyPaid = !!p && st === 'Bezahlt' && payNum(p.amount_received) <= 0;
@@ -12903,8 +12941,11 @@ function syncPaymentStatus() {
   var mode = val('f_payment_mode') || 'auto', t = payNum(val('f_total')), r = payNum(val('f_amount_received')), st;
   var wd = document.getElementById('f_withdraw');
   if (wd && wd.checked && val('f_withdraw_date')) st = computeWithdrawPaymentStatus(new Date(val('f_withdraw_date')), r);
+  if (st === 'Ausstehend' && t <= 0 && payFree({ package: val('f_package'), event_id: currentEventId })) st = 'Kostenlos';
   if (!st && (['U', 'T'].indexOf(val('f_package')) >= 0 || val('f_events') === 'OFFICIAL')) st = 'Kostenlos';
   if (!st && mode !== 'auto') st = mode;
+  // Package für 0 € und nichts anderes Kostenpflichtiges gebucht
+  if (!st && t <= 0 && payFree({ package: val('f_package'), event_id: currentEventId })) st = r > 0 ? 'Überzahlt' : 'Kostenlos';
   if (!st) {
     var stored = _payFormStored === 'Bezahlt' && !_payFormLegacyPaid ? 'Ausstehend' : _payFormStored;
     st = autoPayStatus(stored, t, r) || 'Ausstehend';
@@ -12938,6 +12979,7 @@ function onAmountReceivedChange() {
 // ---- Gespeicherte Werte prüfen und nach Freigabe korrigieren ----
 var _payCheckRows = [];
 async function openPayStatusCheck() {
+  await ensurePkgPrices();
   if (!canWrite('participants')) { toast('Keine Schreibberechtigung für Teilnehmer'); return; }
   if (!currentEventId) { toast('Bitte zuerst ein Event wählen'); return; }
   var all = [], size = 1000;
@@ -13454,8 +13496,12 @@ async function loadWaitlist() {
 }
 
 async function confirmPending(id) {
-  if (!confirm('Registrierung bestätigen und Status auf "Ausstehend" setzen?')) return;
-  var r = await db.from('participants').update({payment_status: 'Ausstehend', updated_at: new Date().toISOString()}).eq('id', id);
+  await ensurePkgPrices();
+  var cur = await db.from('participants').select('*').eq('id', id).single();
+  if (cur.error) { toast('Fehler: ' + cur.error.message); return; }
+  var newStatus = getDisplayPaymentStatus(Object.assign({}, cur.data, { payment_status: 'Ausstehend' })) === 'Kostenlos' ? 'Kostenlos' : 'Ausstehend';
+  if (!confirm('Registrierung bestätigen und Status auf "' + newStatus + '" setzen?')) return;
+  var r = await db.from('participants').update({payment_status: newStatus, updated_at: new Date().toISOString()}).eq('id', id);
   if (r.error) { toast('Fehler: ' + r.error.message); return; }
   toast('✅ Registrierung bestätigt');
   loadWaitlist();
@@ -13706,6 +13752,7 @@ function dmResult(m) {
   var status = base, note = '';
   if (after.events === 'OFFICIAL' || ['U','T'].indexOf(after.package) >= 0) status = 'Kostenlos';
   else if (base === 'Rückerstattung' || base === 'Abgesagt') status = base;
+  else if (base !== 'Pending' && amount <= 0 && payFree(after)) status = 'Kostenlos';
   else if (changed) {
     if (amount > 0) status = amount + 0.009 >= total ? 'Bezahlt' : 'Teilzahlung';
     else if (base === 'Bezahlt') note = 'Der Eintrag steht auf „Bezahlt“, es ist aber kein Betrag erfasst. Der Status bleibt, bitte den Betrag prüfen.';
@@ -13724,6 +13771,7 @@ function dmResult(m) {
 
 // ---------- Dialog ----------
 async function openDupMerge(id, keepId) {
+  await ensurePkgPrices();
   if (!canWrite('participants')) { toast('Keine Schreibberechtigung für Teilnehmer'); return; }
   try {
     var first = await db.from('participants').select('*').eq('id', id).single();
@@ -15114,6 +15162,7 @@ async function exportWithdrawReportPDF() {
   printTable('Withdraw-Abrechnung',['Nachname','Vorname','Land','Package','Abgemeldet','Gesamt','Erhalten','Rueckzahlung','Faellig','Regelung'],r.data.map(function(p){var wd=p.withdraw_date?new Date(p.withdraw_date):null;var reg='-';if(wd){if(wd<WITHDRAW_DATE_FULL)reg='100%';else if(wd<=WITHDRAW_DATE_HALF)reg='50%';else reg='0%';}return[p.lastname,p.firstname,p.country||'-',p.package||'-',fmtDate(p.withdraw_date),fmt(p.total),fmt(p.amount_received),fmt(p.withdraw_refund||0),fmt(p.withdraw_refund_due||0),reg];}));
 }
 async function exportTravelAmountPDF() {
+  await ensurePkgPrices();
   var q=db.from('participants').select('*').eq('travel_amount',1).neq('withdraw','Ja');
   if(currentEventId) q=q.eq('event_id',currentEventId);
   var r=await q; if(!r.data||!r.data.length){toast('Keine offenen Anreisebetraege');return;}
@@ -16993,6 +17042,7 @@ async function initTpExportPage() {
 
 // Exportiert alle aktiven Player des aktiven Events als Excel-Datei (TP-kompatible Felder).
 async function exportTpPlayers() {
+  await ensurePkgPrices();
   if (!currentEventId) { toast('⚠️ Bitte zuerst ein Event aktivieren'); return; }
   var info = document.getElementById('tpExportInfo');
   if (info) info.textContent = 'Lade Teilnehmer …';
@@ -17977,13 +18027,38 @@ async function ecTakeNat(id) {
   try { await ecUpdateParticipant(p, { country: neu }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
   await ecAfterChange(p, 'Nation geändert');
 }
+// Name von Hand ändern, auf Wunsch mit dem ESF-Namen vorbelegt
+function ecEditName(id) {
+  _ec.edit = id; _ec.editName = true; renderEsidCheck();
+  var i = document.getElementById('ecNewLast'); if (i) { ecPreviewName(); i.focus(); }
+}
+function ecFillName(id) {
+  var p = ecFind(id), s = p && ecState(p); if (!s || !s.esf) return;
+  document.getElementById('ecNewLast').value = s.esf.last; document.getElementById('ecNewFirst').value = s.esf.first; ecPreviewName();
+}
+function ecPreviewName() {
+  var l = document.getElementById('ecNewLast'), f = document.getElementById('ecNewFirst'), o = document.getElementById('ecNewInfo'), p = ecFind(_ec.edit); if (!l || !f || !o || !p) return;
+  var e = ecState(p).esf, r = e && ecCompareName(f.value, l.value, e.first, e.last);
+  o.textContent = !l.value.trim() || !f.value.trim() ? 'Nachname und Vorname sind Pflichtfelder' : !e ? '' : r === 'same' ? 'Stimmt mit dem ESF-Namen überein' : 'Weicht noch vom ESF-Namen ab: ' + e.last + ', ' + e.first;
+}
+async function ecSaveName(id) {
+  var p = ecFind(id); if (!p || !canWrite('esidcheck')) return;
+  var l = document.getElementById('ecNewLast').value.trim().replace(/\s+/g, ' '), f = document.getElementById('ecNewFirst').value.trim().replace(/\s+/g, ' ');
+  if (!l || !f) { ecPreviewName(); return; }
+  if (l === p.lastname && f === p.firstname) { _ec.edit = null; renderEsidCheck(); return; }
+  var s = ecState(p);
+  if (s.esf && s.issues.indexOf('person') >= 0 && ecCompareName(f, l, s.esf.first, s.esf.last) === 'same'
+    && !confirm('⚠️ Achtung: Die ESID gehört beim ESF zu einer anderen Person als in der Anmeldung.\n\nAnmeldung: ' + rpName(p) + ', ' + ecDate(p.dob) + '\nESF: ' + s.esf.last + ', ' + s.esf.first + ', ' + ecDate(s.esf.dob) + '\n\nIst nur die ESID falsch, brich hier ab und ändere die ESID. Name trotzdem ändern?')) return;
+  try { await ecUpdateParticipant(p, { lastname: l, firstname: f }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  await ecAfterChange(p, 'Name geändert');
+}
 async function ecAfterChange(p, msg) {
   _ec.edit = null;
   if (_ec.file && _ec.saveOk) { try { await ecWrite([ecRow(ecState(p))]); } catch (e) { toast('⚠️ Prüfergebnis nicht gespeichert'); } }
   toast('✅ ' + msg); renderEsidCheck();
 }
 function ecEdit(id, val) {
-  _ec.edit = id; renderEsidCheck();
+  _ec.edit = id; _ec.editName = false; renderEsidCheck();
   var i = document.getElementById('ecNewId'); if (i) { if (val) i.value = val; ecPreviewId(); i.focus(); }
 }
 function ecPreviewId() {
@@ -18072,12 +18147,14 @@ function ecRenderRows() {
       if (s.others.length && !(s.dec && s.dec !== 'rejected')) res += s.others.slice(0, 3).map(function(o) { return sub((h('multi') ? 'Weitere ESID: ' : 'Vorschlag: ') + '<strong>' + esc(o.id) + '</strong> ' + esc(o.first + ' ' + o.last) + ', ' + ecDate(o.dob) + (o.active ? '' : ', nicht aktiv') + (may ? ' ' + btn('Übernehmen …', 'ecEdit(this.dataset.id,this.dataset.x)', id, o.id) : '')); }).join('');
       if (h('nat') && e && !s.dec && !ecFormNat(e.nat)) res += sub('Die Nation ' + esc(e.nat) + ' gibt es in deiner Länderauswahl nicht, deshalb kann sie nicht übernommen werden.');
       if (may) {
-        if (_ec.edit === id) act = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><div class="form-group"><input id="ecNewId" aria-label="Neue ESID" placeholder="ES123456789" value="' + esc(p.member_id || '') + '" oninput="ecPreviewId()"></div>' + btn('ESID speichern', 'ecSaveId(this.dataset.id)', id) + btn('Abbrechen', 'ecEdit(null)', id) + '</div><div id="ecNewInfo" aria-live="polite" style="font-size:12px;color:var(--text2);margin-top:4px"></div>';
-        else if (s.dec) act = btn('Entscheidung zurücknehmen', "ecDecide(this.dataset.id,'')", id) + (s.dec === 'rejected' ? btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id) : '');
-        else if (s.result === 'dev') act = btn('Passt so', "ecDecide(this.dataset.id,'accepted')", id) + (h('name') && e ? btn('ESF-Namen übernehmen', 'ecTakeName(this.dataset.id)', id) : '') + (h('dob') && e ? btn('ESF-Geburtsdatum übernehmen', 'ecTakeDob(this.dataset.id)', id) : '') + (h('nat') && e && ecFormNat(e.nat) ? btn('ESF-Nation übernehmen', 'ecTakeNat(this.dataset.id)', id) : '') + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+        if (_ec.edit === id && _ec.editName) act = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end"><div class="form-group"><label for="ecNewLast">Nachname</label><input id="ecNewLast" value="' + esc(p.lastname || '') + '" oninput="ecPreviewName()"></div><div class="form-group"><label for="ecNewFirst">Vorname</label><input id="ecNewFirst" value="' + esc(p.firstname || '') + '" oninput="ecPreviewName()"></div>'
+          + (e ? btn('ESF-Namen einsetzen', 'ecFillName(this.dataset.id)', id) : '') + btn('Name speichern', 'ecSaveName(this.dataset.id)', id) + btn('Abbrechen', 'ecEdit(null)', id) + '</div><div id="ecNewInfo" aria-live="polite" style="font-size:12px;color:var(--text2);margin-top:4px;flex-basis:100%"></div>';
+        else if (_ec.edit === id) act = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><div class="form-group"><input id="ecNewId" aria-label="Neue ESID" placeholder="ES123456789" value="' + esc(p.member_id || '') + '" oninput="ecPreviewId()"></div>' + btn('ESID speichern', 'ecSaveId(this.dataset.id)', id) + btn('Abbrechen', 'ecEdit(null)', id) + '</div><div id="ecNewInfo" aria-live="polite" style="font-size:12px;color:var(--text2);margin-top:4px"></div>';
+        else if (s.dec) act = btn('Entscheidung zurücknehmen', "ecDecide(this.dataset.id,'')", id) + (s.dec === 'rejected' ? btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Name ändern', 'ecEditName(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id) : '');
+        else if (s.result === 'dev') act = btn('Passt so', "ecDecide(this.dataset.id,'accepted')", id) + (h('name') && e ? btn('ESF-Namen übernehmen', 'ecTakeName(this.dataset.id)', id) : '') + (h('name') || h('person') ? btn('Name ändern', 'ecEditName(this.dataset.id)', id) : '') + (h('dob') && e ? btn('ESF-Geburtsdatum übernehmen', 'ecTakeDob(this.dataset.id)', id) : '') + (h('nat') && e && ecFormNat(e.nat) ? btn('ESF-Nation übernehmen', 'ecTakeNat(this.dataset.id)', id) : '') + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
         else if (s.result === 'ok' && e) act = (e.dob && !p.dob ? btn('ESF-Geburtsdatum übernehmen', 'ecTakeDob(this.dataset.id)', id) : '') + (!p.country && ecFormNat(e.nat) ? btn('ESF-Nation übernehmen', 'ecTakeNat(this.dataset.id)', id) : '');
-        else if (s.group === 'open') act = btn('ESID kopieren und ESF öffnen', 'ecOpenEsf(this.dataset.id)', id) + btn('Stimmt', "ecDecide(this.dataset.id,'confirmed')", id) + btn('Stimmt nicht', "ecDecide(this.dataset.id,'rejected')", id) + btn('ESID ändern', 'ecEdit(this.dataset.id)', id);
-        else if (s.group === 'noid') act = btn('ESID eintragen', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+        else if (s.group === 'open') act = btn('ESID kopieren und ESF öffnen', 'ecOpenEsf(this.dataset.id)', id) + btn('Stimmt', "ecDecide(this.dataset.id,'confirmed')", id) + btn('Stimmt nicht', "ecDecide(this.dataset.id,'rejected')", id) + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Name ändern', 'ecEditName(this.dataset.id)', id);
+        else if (s.group === 'noid') act = btn('ESID eintragen', 'ecEdit(this.dataset.id)', id) + btn('Name ändern', 'ecEditName(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
       }
       return '<tr><td style="vertical-align:top">' + left + '</td><td style="vertical-align:top">' + mid + '</td><td style="vertical-align:top;white-space:normal">' + res + (act ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + act + '</div>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
@@ -19741,6 +19818,7 @@ function updateEventSelects() {
 
 
 async function printParticipants() {
+  await ensurePkgPrices();
   // Use currently filtered/sorted data
   var search = (document.getElementById('filterSearch')&&document.getElementById('filterSearch').value||'').toLowerCase();
   var age = document.getElementById('filterAge')&&document.getElementById('filterAge').value||'';
@@ -22741,6 +22819,7 @@ function openWhatsAppDirect(mobile, name) {
 }
 
 async function openPaymentEmail(participantId) {
+  await ensurePkgPrices();
   var r = await db.from('participants').select('*').eq('id', participantId).single();
   if (!r.data) { toast('Teilnehmer nicht gefunden'); return; }
   var p = payNorm(r.data);
@@ -22866,6 +22945,7 @@ async function updateMahnungFromPayments(id, value) {
 
 
 async function exportParticipantsExcel() {
+  await ensurePkgPrices();
   toast('Lade Teilnehmerdaten…');
 
   // Load all participants for active event
@@ -23720,6 +23800,7 @@ async function exportMealsExcel() {
 }
 
 async function exportPaymentsExcel() {
+  await ensurePkgPrices();
   var q = db.from('participants').select('*').not('withdraw','eq','Ja').order('payment_status').order('lastname');
   if (currentEventId) q = q.eq('event_id', currentEventId);
   var r = await q; var data = (r.data || []).map(payNorm);
