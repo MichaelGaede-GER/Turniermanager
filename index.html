@@ -363,7 +363,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.350 · Commit f984537 · 02.01.2027 19:32"><!--APP_VERSION-->v1.0.350 · 02.01.2027 19:32<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.348 · Commit 35a69a9 · 01.01.2027 23:06"><!--APP_VERSION-->v1.0.348 · 01.01.2027 23:06<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -733,11 +733,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="BEL">Belgium (BEL)</option>
 <option value="BIZ">Belize (BIZ)</option>
 <option value="BEN">Benin (BEN)</option>
+<option value="BER">Bermuda (BER)</option>
 <option value="BHU">Bhutan (BHU)</option>
 <option value="BOL">Bolivia (BOL)</option>
 <option value="BIH">Bosnia and Herzegovina (BIH)</option>
 <option value="BOT">Botswana (BOT)</option>
 <option value="BRA">Brazil (BRA)</option>
+<option value="IVB">British Virgin Islands (IVB)</option>
 <option value="BRU">Brunei (BRU)</option>
 <option value="BUL">Bulgaria (BUL)</option>
 <option value="BUR">Burkina Faso (BUR)</option>
@@ -777,15 +779,18 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="FIJ">Fiji (FIJ)</option>
 <option value="FIN">Finland (FIN)</option>
 <option value="FRA">France (FRA)</option>
+<option value="PYF">French Polynesia (PYF)</option>
 <option value="GAB">Gabon (GAB)</option>
 <option value="GAM">Gambia (GAM)</option>
 <option value="GEO">Georgia (GEO)</option>
 <option value="GER">Germany (GER)</option>
 <option value="GHA">Ghana (GHA)</option>
+<option value="GIB">Gibraltar (GIB)</option>
 <option value="GBR">Great Britain (GBR)</option>
 <option value="GRE">Greece (GRE)</option>
 <option value="GRN">Grenada (GRN)</option>
 <option value="GTM">Guatemala (GTM)</option>
+<option value="GGY">Guernsey (GGY)</option>
 <option value="GUI">Guinea (GUI)</option>
 <option value="GBS">Guinea-Bissau (GBS)</option>
 <option value="GUY">Guyana (GUY)</option>
@@ -799,10 +804,12 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="IRI">Iran (IRI)</option>
 <option value="IRQ">Iraq (IRQ)</option>
 <option value="IRL">Ireland (IRL)</option>
+<option value="IMN">Isle of Man (IMN)</option>
 <option value="ISR">Israel (ISR)</option>
 <option value="ITA">Italy (ITA)</option>
 <option value="JAM">Jamaica (JAM)</option>
 <option value="JPN">Japan (JPN)</option>
+<option value="JEY">Jersey (JEY)</option>
 <option value="JOR">Jordan (JOR)</option>
 <option value="KAZ">Kazakhstan (KAZ)</option>
 <option value="KEN">Kenya (KEN)</option>
@@ -818,6 +825,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="LIE">Liechtenstein (LIE)</option>
 <option value="LTU">Lithuania (LTU)</option>
 <option value="LUX">Luxembourg (LUX)</option>
+<option value="MAC">Macau (MAC)</option>
 <option value="MAD">Madagascar (MAD)</option>
 <option value="MAW">Malawi (MAW)</option>
 <option value="MAS">Malaysia (MAS)</option>
@@ -836,11 +844,13 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="NAM">Namibia (NAM)</option>
 <option value="NEP">Nepal (NEP)</option>
 <option value="NED">Netherlands (NED)</option>
+<option value="NCL">New Caledonia (NCL)</option>
 <option value="NZL">New Zealand (NZL)</option>
 <option value="NCA">Nicaragua (NCA)</option>
 <option value="NIG">Niger (NIG)</option>
 <option value="NGR">Nigeria (NGR)</option>
 <option value="MKD">North Macedonia (MKD)</option>
+<option value="NIR">Northern Ireland (NIR)</option>
 <option value="NOR">Norway (NOR)</option>
 <option value="OMA">Oman (OMA)</option>
 <option value="PAK">Pakistan (PAK)</option>
@@ -853,6 +863,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
 <option value="POL">Poland (POL)</option>
 <option value="POR">Portugal (POR)</option>
 <option value="QAT">Qatar (QAT)</option>
+<option value="REU">Réunion (REU)</option>
 <option value="ROU">Romania (ROU)</option>
 <option value="RUS">Russia (RUS)</option>
 <option value="RWA">Rwanda (RWA)</option>
@@ -3593,11 +3604,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="BEL">Belgium (BEL)</option>
 <option value="BIZ">Belize (BIZ)</option>
 <option value="BEN">Benin (BEN)</option>
+<option value="BER">Bermuda (BER)</option>
 <option value="BHU">Bhutan (BHU)</option>
 <option value="BOL">Bolivia (BOL)</option>
 <option value="BIH">Bosnia and Herzegovina (BIH)</option>
 <option value="BOT">Botswana (BOT)</option>
 <option value="BRA">Brazil (BRA)</option>
+<option value="IVB">British Virgin Islands (IVB)</option>
 <option value="BRU">Brunei (BRU)</option>
 <option value="BUL">Bulgaria (BUL)</option>
 <option value="BUR">Burkina Faso (BUR)</option>
@@ -3637,15 +3650,18 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="FIJ">Fiji (FIJ)</option>
 <option value="FIN">Finland (FIN)</option>
 <option value="FRA">France (FRA)</option>
+<option value="PYF">French Polynesia (PYF)</option>
 <option value="GAB">Gabon (GAB)</option>
 <option value="GAM">Gambia (GAM)</option>
 <option value="GEO">Georgia (GEO)</option>
 <option value="GER">Germany (GER)</option>
 <option value="GHA">Ghana (GHA)</option>
+<option value="GIB">Gibraltar (GIB)</option>
 <option value="GBR">Great Britain (GBR)</option>
 <option value="GRE">Greece (GRE)</option>
 <option value="GRN">Grenada (GRN)</option>
 <option value="GTM">Guatemala (GTM)</option>
+<option value="GGY">Guernsey (GGY)</option>
 <option value="GUI">Guinea (GUI)</option>
 <option value="GBS">Guinea-Bissau (GBS)</option>
 <option value="GUY">Guyana (GUY)</option>
@@ -3659,10 +3675,12 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="IRI">Iran (IRI)</option>
 <option value="IRQ">Iraq (IRQ)</option>
 <option value="IRL">Ireland (IRL)</option>
+<option value="IMN">Isle of Man (IMN)</option>
 <option value="ISR">Israel (ISR)</option>
 <option value="ITA">Italy (ITA)</option>
 <option value="JAM">Jamaica (JAM)</option>
 <option value="JPN">Japan (JPN)</option>
+<option value="JEY">Jersey (JEY)</option>
 <option value="JOR">Jordan (JOR)</option>
 <option value="KAZ">Kazakhstan (KAZ)</option>
 <option value="KEN">Kenya (KEN)</option>
@@ -3678,6 +3696,7 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="LIE">Liechtenstein (LIE)</option>
 <option value="LTU">Lithuania (LTU)</option>
 <option value="LUX">Luxembourg (LUX)</option>
+<option value="MAC">Macau (MAC)</option>
 <option value="MAD">Madagascar (MAD)</option>
 <option value="MAW">Malawi (MAW)</option>
 <option value="MAS">Malaysia (MAS)</option>
@@ -3696,11 +3715,13 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="NAM">Namibia (NAM)</option>
 <option value="NEP">Nepal (NEP)</option>
 <option value="NED">Netherlands (NED)</option>
+<option value="NCL">New Caledonia (NCL)</option>
 <option value="NZL">New Zealand (NZL)</option>
 <option value="NCA">Nicaragua (NCA)</option>
 <option value="NIG">Niger (NIG)</option>
 <option value="NGR">Nigeria (NGR)</option>
 <option value="MKD">North Macedonia (MKD)</option>
+<option value="NIR">Northern Ireland (NIR)</option>
 <option value="NOR">Norway (NOR)</option>
 <option value="OMA">Oman (OMA)</option>
 <option value="PAK">Pakistan (PAK)</option>
@@ -3713,6 +3734,7 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
 <option value="POL">Poland (POL)</option>
 <option value="POR">Portugal (POR)</option>
 <option value="QAT">Qatar (QAT)</option>
+<option value="REU">Réunion (REU)</option>
 <option value="ROU">Romania (ROU)</option>
 <option value="RUS">Russia (RUS)</option>
 <option value="RWA">Rwanda (RWA)</option>
@@ -17740,7 +17762,7 @@ var EC_LABEL = {
   inactive: ['Beim ESF nicht aktiv', 'amber'], multi: ['Mehrere ESIDs beim ESF', 'amber'], rejected: ['ESID stimmt nicht (von dir geprüft)', 'red'],
   unknown: ['Nicht in der ESF-Datei', 'text2'], changed: ['Daten geändert, neu prüfen', 'text2'], never: ['Noch nicht geprüft', 'text2'], requested: ['ESID beantragt', 'text2'], missing: ['ESID fehlt', 'text2']
 };
-var EC_NAT = { ROM: 'ROU', SIN: 'SGP', RSF: 'RUS', GUA: 'GTM', TRI: 'TTO', ANG: 'AGO' };
+var EC_NAT = { ROM: 'ROU', SIN: 'SGP', RSF: 'RUS', GUA: 'GTM', TRI: 'TTO', ANG: 'AGO', MGO: 'MNE' };
 var EC_GB = ['GBR', 'ENG', 'SCO', 'WAL', 'NIR', 'GGY', 'JEY', 'IMN', 'GIB'];
 var EC_ESF_URL = 'https://esf.tournamentsoftware.com/organization/members.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52';
 
@@ -17852,7 +17874,7 @@ async function loadEsidCheck() {
   if (!ev) { box.innerHTML = '<p style="color:var(--text2)">Bitte zuerst ein Event aktivieren.</p>'; return; }
   box.innerHTML = '<p style="color:var(--text2)">Lade Teilnehmer …</p>';
   try {
-    var all = await loadAllEventRows('id,lastname,firstname,dob,country,member_id,role,email,group_tp,group_leader_email,group_leader_firstname,group_leader_lastname,entry_source,withdraw,confirm_status' + (_companionReady ? ',esid_pending' : ''));
+    var all = await loadAllEventRows('id,lastname,firstname,dob,gender,events,country,member_id,role,email,group_tp,group_leader_email,group_leader_firstname,group_leader_lastname,entry_source,withdraw,confirm_status' + (_companionReady ? ',esid_pending' : ''));
     var st = {}, ok = true;
     for (var from = 0; ; from += 1000) {
       var r = await db.from('esid_checks').select('*').eq('event_id', ev).order('participant_id').range(from, from + 999);
@@ -17916,8 +17938,8 @@ async function ecDecide(id, decision) {
 }
 // Ändert nur die angegebenen Felder und nur, wenn der Eintrag seit dem Laden unverändert ist
 async function ecUpdateParticipant(p, patch) {
-  var q = await db.from('participants').select('lastname,firstname,member_id').eq('id', p.id).single(); if (q.error) throw q.error;
-  if (['lastname', 'firstname', 'member_id'].some(function(k) { return (q.data[k] || '') !== (p[k] || ''); })) throw new Error('Der Eintrag wurde inzwischen geändert. Bitte die Seite neu laden.');
+  var q = await db.from('participants').select('lastname,firstname,member_id,dob,country').eq('id', p.id).single(); if (q.error) throw q.error;
+  if (['lastname', 'firstname', 'member_id', 'dob', 'country'].some(function(k) { return (q.data[k] || '') !== (p[k] || ''); })) throw new Error('Der Eintrag wurde inzwischen geändert. Bitte die Seite neu laden.');
   var r = await db.from('participants').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', p.id).select('id');
   if (r.error) throw r.error; if (!(r.data || []).length) throw new Error('Keine Berechtigung');
   Object.assign(p, patch);
@@ -17927,6 +17949,33 @@ async function ecTakeName(id) {
   if (!confirm('Name beim Teilnehmer ändern?\n\nBisher: ' + rpName(p) + '\nNeu: ' + s.esf.last + ', ' + s.esf.first)) return;
   try { await ecUpdateParticipant(p, { lastname: s.esf.last, firstname: s.esf.first }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
   await ecAfterChange(p, 'Name geändert');
+}
+// Altersklasse am Turnierende, gleiche Regel wie calcAgeCheck im Formular
+function ecAgeClass(dob, end) {
+  var b = dob.split('-').map(Number), e = end.split('-').map(Number), age = e[0] - b[0] - (e[1] < b[1] || (e[1] === b[1] && e[2] < b[2]) ? 1 : 0);
+  return age >= 19 ? 'Erwachsen' : age >= 17 ? 'U19' : age >= 15 ? 'U17' : age >= 13 ? 'U15' : age >= 11 ? 'U13' : 'U11';
+}
+async function ecTakeDob(id) {
+  var p = ecFind(id), s = p && ecState(p); if (!s || !s.esf || !s.esf.dob || s.issues.indexOf('person') >= 0 || !canWrite('esidcheck')) return;
+  var neu = s.esf.dob, hint = '';
+  if (p.role === 'Player' && /U\d+/.test(p.events || '')) {
+    var ev = await db.from('events').select('date_to').eq('id', _ec.eventId).single();
+    if (ev.error || !ev.data || !ev.data.date_to) hint = '\n\nBitte danach die Altersklasse prüfen (gemeldet: ' + p.events + ').';
+    else { var cls = ecAgeClass(neu, ecIso(ev.data.date_to)); if (p.events.match(/U\d+/)[0] !== cls) hint = '\n\n⚠️ Achtung: Mit diesem Geburtsdatum gehört der Spieler zu ' + cls + ', gemeldet ist ' + p.events + '. Die Meldung wird nicht automatisch geändert.'; }
+  }
+  if (!confirm('Geburtsdatum bei ' + rpName(p) + ' ändern?\n\nBisher: ' + (p.dob ? ecDate(p.dob) : 'nicht eingetragen') + '\nNeu: ' + ecDate(neu) + hint)) return;
+  try { await ecUpdateParticipant(p, { dob: neu }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  await ecAfterChange(p, 'Geburtsdatum geändert');
+}
+// Nation in der Schreibweise der Länderauswahl, '' wenn es sie dort nicht gibt (das Formular würde sie sonst beim Speichern leeren)
+function ecFormNat(v) { var c = ecNat(v), el = document.getElementById('f_country'); return c && el && Array.from(el.options).some(function(o) { return o.value === c; }) ? c : ''; }
+function ecNatText(c) { return c ? (COUNTRY_NAMES[c] ? COUNTRY_NAMES[c] + ' (' + c + ')' : c) : 'nicht eingetragen'; }
+async function ecTakeNat(id) {
+  var p = ecFind(id), s = p && ecState(p); if (!s || !s.esf || s.issues.indexOf('person') >= 0 || !canWrite('esidcheck')) return;
+  var neu = ecFormNat(s.esf.nat); if (!neu) return;
+  if (!confirm('Nation bei ' + rpName(p) + ' ändern?\n\nBisher: ' + ecNatText(p.country) + '\nNeu: ' + ecNatText(neu) + '\n\nBeim ESF steht die Staatsangehörigkeit. Startet der Spieler für ein anderes Land, wähle stattdessen „Passt so“.')) return;
+  try { await ecUpdateParticipant(p, { country: neu }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  await ecAfterChange(p, 'Nation geändert');
 }
 async function ecAfterChange(p, msg) {
   _ec.edit = null;
@@ -18021,10 +18070,12 @@ function ecRenderRows() {
       else if (s.result === 'dev') res = s.issues.map(badge).join('');
       else res = badge(s.result);
       if (s.others.length && !(s.dec && s.dec !== 'rejected')) res += s.others.slice(0, 3).map(function(o) { return sub((h('multi') ? 'Weitere ESID: ' : 'Vorschlag: ') + '<strong>' + esc(o.id) + '</strong> ' + esc(o.first + ' ' + o.last) + ', ' + ecDate(o.dob) + (o.active ? '' : ', nicht aktiv') + (may ? ' ' + btn('Übernehmen …', 'ecEdit(this.dataset.id,this.dataset.x)', id, o.id) : '')); }).join('');
+      if (h('nat') && e && !s.dec && !ecFormNat(e.nat)) res += sub('Die Nation ' + esc(e.nat) + ' gibt es in deiner Länderauswahl nicht, deshalb kann sie nicht übernommen werden.');
       if (may) {
         if (_ec.edit === id) act = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><div class="form-group"><input id="ecNewId" aria-label="Neue ESID" placeholder="ES123456789" value="' + esc(p.member_id || '') + '" oninput="ecPreviewId()"></div>' + btn('ESID speichern', 'ecSaveId(this.dataset.id)', id) + btn('Abbrechen', 'ecEdit(null)', id) + '</div><div id="ecNewInfo" aria-live="polite" style="font-size:12px;color:var(--text2);margin-top:4px"></div>';
         else if (s.dec) act = btn('Entscheidung zurücknehmen', "ecDecide(this.dataset.id,'')", id) + (s.dec === 'rejected' ? btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id) : '');
-        else if (s.result === 'dev') act = btn('Passt so', "ecDecide(this.dataset.id,'accepted')", id) + (h('name') && e ? btn('ESF-Namen übernehmen', 'ecTakeName(this.dataset.id)', id) : '') + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+        else if (s.result === 'dev') act = btn('Passt so', "ecDecide(this.dataset.id,'accepted')", id) + (h('name') && e ? btn('ESF-Namen übernehmen', 'ecTakeName(this.dataset.id)', id) : '') + (h('dob') && e ? btn('ESF-Geburtsdatum übernehmen', 'ecTakeDob(this.dataset.id)', id) : '') + (h('nat') && e && ecFormNat(e.nat) ? btn('ESF-Nation übernehmen', 'ecTakeNat(this.dataset.id)', id) : '') + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+        else if (s.result === 'ok' && e) act = (e.dob && !p.dob ? btn('ESF-Geburtsdatum übernehmen', 'ecTakeDob(this.dataset.id)', id) : '') + (!p.country && ecFormNat(e.nat) ? btn('ESF-Nation übernehmen', 'ecTakeNat(this.dataset.id)', id) : '');
         else if (s.group === 'open') act = btn('ESID kopieren und ESF öffnen', 'ecOpenEsf(this.dataset.id)', id) + btn('Stimmt', "ecDecide(this.dataset.id,'confirmed')", id) + btn('Stimmt nicht', "ecDecide(this.dataset.id,'rejected')", id) + btn('ESID ändern', 'ecEdit(this.dataset.id)', id);
         else if (s.group === 'noid') act = btn('ESID eintragen', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
       }
@@ -22973,6 +23024,7 @@ var COUNTRY_NAMES = {
   'ENG':'England','SCO':'Scotland','WAL':'Wales','USA':'United States','URU':'Uruguay',
   'UZB':'Uzbekistan','VAN':'Vanuatu','VEN':'Venezuela','VIE':'Vietnam','YEM':'Yemen',
   'ZAM':'Zambia','ZIM':'Zimbabwe',
+  'BER':'Bermuda','IVB':'British Virgin Islands','PYF':'French Polynesia','GIB':'Gibraltar','GGY':'Guernsey','IMN':'Isle of Man','JEY':'Jersey','MAC':'Macau','NCL':'New Caledonia','NIR':'Northern Ireland','REU':'Réunion',
   // Also common 2-letter ISO codes
   'DE':'Germany','FR':'France','GB':'Great Britain','AT':'Austria','CH':'Switzerland',
   'IT':'Italy','ES':'Spain','NL':'Netherlands','BE':'Belgium','PL':'Poland',
@@ -23005,7 +23057,8 @@ var SQUASH_TO_ISO2 = {
   'SWE':'se','SUI':'ch','SYR':'sy','TPE':'tw','TJK':'tj','TAN':'tz','THA':'th','TLS':'tl',
   'TOG':'tg','TGA':'to','TTO':'tt','TUN':'tn','TUR':'tr','TKM':'tm','UGA':'ug','UKR':'ua',
   'UAE':'ae','GBR':'gb','ENG':'gb-eng','SCO':'gb-sct','WAL':'gb-wls','USA':'us','URU':'uy',
-  'UZB':'uz','VAN':'vu','VEN':'ve','VIE':'vn','YEM':'ye','ZAM':'zm','ZIM':'zw'
+  'UZB':'uz','VAN':'vu','VEN':'ve','VIE':'vn','YEM':'ye','ZAM':'zm','ZIM':'zw',
+  'BER':'bm','IVB':'vg','PYF':'pf','GIB':'gi','GGY':'gg','IMN':'im','JEY':'je','MAC':'mo','NCL':'nc','NIR':'gb-nir','REU':'re'
 };
 
 function getCountryFlagImg(countryCode, size) {
