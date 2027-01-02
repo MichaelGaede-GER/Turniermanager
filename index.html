@@ -363,7 +363,7 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
       <div class="brand">MG Sports EM</div>
       <div class="sub" data-i18n="sidebar_sub">Turnierverwaltung 2026</div>
       <!-- Wird bei jedem Push automatisch per GitHub Action (.github/workflows/version.yml) gesetzt – nicht von Hand aendern -->
-      <div class="app-version" id="appVersion" title="Version 1.0.349 · Commit 51ab951 · 02.01.2027 17:09"><!--APP_VERSION-->v1.0.349 · 02.01.2027 17:09<!--/APP_VERSION--></div>
+      <div class="app-version" id="appVersion" title="Version 1.0.348 · Commit 35a69a9 · 01.01.2027 23:06"><!--APP_VERSION-->v1.0.348 · 01.01.2027 23:06<!--/APP_VERSION--></div>
       <span class="role-badge" id="roleBadge">Admin</span>
     </div>
     <div class="nav-section" data-i18n="nav_section_overview">Übersicht</div>
@@ -402,6 +402,9 @@ tr:hover td{background:var(--bg2)}tr:nth-child(even) td{background:rgba(255,255,
     </div>
     <div class="nav-item nav-sub" onclick="nav('tpexport')" title="Turniermanager → Tournament Planner">
       <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>TP-Export</span><span class="nav-dir out">OUT</span>
+    </div>
+    <div class="nav-item nav-sub" onclick="nav('esidcheck')" title="ESIDs mit dem ESF-Mitglieder-Export vergleichen">
+      <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>ESID-Prüfung</span>
     </div>
     <div class="nav-item" onclick="nav('hotel')">
       <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span data-i18n="nav_hotel">Hotelbelegung</span>
@@ -3364,6 +3367,14 @@ dies ist unsere letzte Zahlungserinnerung..."></textarea></div>
       </div>
 
       <!-- TP-EXPORT -->
+      <div class="page" id="page-esidcheck">
+        <div class="page-header" style="flex-wrap:wrap"><h2>ESID-Prüfung</h2><span class="desc">Teilnehmer des aktiven Events mit dem ESF-Mitglieder-Export vergleichen</span>
+          <button class="btn primary" style="margin-left:auto" onclick="document.getElementById('ecFile').click()">ESF-Datei einlesen</button>
+          <input type="file" id="ecFile" accept=".xlsx,.xls" style="display:none" onchange="ecPickFile(this)" /></div>
+        <p id="ecFileInfo" aria-live="polite" style="font-size:13px;color:var(--text2);margin-bottom:4px"></p>
+        <p style="font-size:12px;color:var(--text2);margin-bottom:14px">Die Datei wird nur in deinem Browser gelesen und nicht hochgeladen. Abweichungen sind nur Hinweise, geändert wird nichts ohne deinen Klick.</p>
+        <div id="ecBody"></div>
+      </div>
       <div class="page" id="page-tpexport">
         <div class="page-header"><h2>TP-Export</h2><span class="desc">Player des aktiven Events als Excel für den Tournament Planner exportieren</span></div>
         <div class="card">
@@ -6359,7 +6370,7 @@ function nav(page) {
   if (el) el.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(i => { if (i.getAttribute('onclick') && i.getAttribute('onclick').includes("'"+page+"'")) i.classList.add('active'); });
   if (page === 'tournamentwithdrawals') document.querySelectorAll('.nav-item').forEach(i => { if ((i.getAttribute('onclick')||'').includes("'withdrawals'")) i.classList.add('active'); });
-  const titles = {registrations:'Online-Anmeldungen',tournamentwithdrawals:'Abmeldungen',dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Abmeldungen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import',tpexport:'TP-Export'};
+  const titles = {registrations:'Online-Anmeldungen',tournamentwithdrawals:'Abmeldungen',dashboard:'Dashboard',participants:'Teilnehmer',entry:'Neu erfassen',packages:'Package-Verwaltung',hotel:'Hotelbelegung',payments:'Zahlungen',invoices:'Rechnungen',refereepenalty:'Schieds-Pflicht',withdrawals:'Abmeldungen',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',mahnlog:'Mahnungs-Log',mahnlog:'Mahnungs-Log',waitlist:'Warteliste',import:'Daten importieren',events:'Event-Verwaltung',backup:'Backup & Restore',persons:'Personendatenbank',settings:'Einstellungen',reports:'Berichte',airport:'Airport Transfer',users:'Benutzer & Rollen',tpimport:'TP-Import',tpexport:'TP-Export',esidcheck:'ESID-Prüfung'};
   document.getElementById('topbarTitle').textContent = titles[page] || page;
   currentPage = page;
   updatePendingBanner();
@@ -6398,6 +6409,7 @@ function nav(page) {
   else if (page === 'import') initImportPage();
   else if (page === 'tpimport') initTpImportPage();
   else if (page === 'tpexport') initTpExportPage();
+  else if (page === 'esidcheck') loadEsidCheck();
   else if (page === 'broadcast') { populateBcFilterOptions(); loadBcTemplates(); loadBroadcastRecipients(); }
   else if (page === 'checkin') loadCheckin();
   else if (page === 'mealcheck') loadMealCheck();
@@ -17719,6 +17731,307 @@ function renderCompanions() {
         }).join('') + '</tbody></table></div>' : '<p style="color:var(--text2)">Keine Spieler in dieser Ansicht.</p>');
 }
 
+// ===================== ESID-PRÜFUNG (Abgleich mit dem ESF-Mitglieder-Export) =====================
+// Die ESF-Datei wird nur im Browser gelesen. Namen und Geburtsdaten daraus werden nie gespeichert,
+// in esid_checks landen nur Ergebnis, Prüfdatum und Entscheidung je Teilnehmer.
+var _ec = { eventId: null, list: [], stored: {}, file: null, filter: '', q: '', saveOk: true, busy: false, edit: null };
+var EC_LABEL = {
+  person: ['Falsche Person', 'red'], name: ['Name weicht ab', 'amber'], dob: ['Geburtsdatum weicht ab', 'amber'], nat: ['Nation weicht ab', 'amber'],
+  inactive: ['Beim ESF nicht aktiv', 'amber'], multi: ['Mehrere ESIDs beim ESF', 'amber'], rejected: ['ESID stimmt nicht (von dir geprüft)', 'red'],
+  unknown: ['Nicht in der ESF-Datei', 'text2'], changed: ['Daten geändert, neu prüfen', 'text2'], never: ['Noch nicht geprüft', 'text2'], requested: ['ESID beantragt', 'text2'], missing: ['ESID fehlt', 'text2']
+};
+var EC_NAT = { ROM: 'ROU', SIN: 'SGP', RSF: 'RUS', GUA: 'GTM', TRI: 'TTO', ANG: 'AGO' };
+var EC_GB = ['GBR', 'ENG', 'SCO', 'WAL', 'NIR', 'GGY', 'JEY', 'IMN', 'GIB'];
+var EC_ESF_URL = 'https://esf.tournamentsoftware.com/organization/members.aspx?id=8B5D0106-404D-41C3-B2FB-E6FE1BCEAB52';
+
+function ecId(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+// Schreibweisen eines Namens: Akzente weg, Umlaute einmal als a/o/u und einmal als ae/oe/ue
+function ecForms(text) {
+  var base = String(text || '').toLowerCase().normalize('NFC').replace(/ß/g, 'ss').replace(/ø/g, 'ö').replace(/æ/g, 'ä').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ı/g, 'i').replace(/['’`´]/g, '');
+  var strip = function(s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}]+/u).filter(Boolean); };
+  return [strip(base), strip(base.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/å/g, 'aa'))];
+}
+function ecKey(words) { return words.slice().sort().join(' '); }
+function ecLev(a, b) {
+  var prev = [], i, j; for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) { var cur = [i]; for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[b.length];
+}
+// same = gleich, near = leicht anders, diff = anderer Name
+function ecCompareName(af, al, bf, bl) {
+  var A = ecForms(af + ' ' + al), B = ecForms(bf + ' ' + bl), A2 = ecForms(al + ' ' + af), near = false;
+  for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) {
+    var a = A[i], b = B[j], ka = ecKey(a), kb = ecKey(b);
+    if (!ka || !kb) continue;
+    if (ka === kb || a.join('') === b.join('') || A2[i].join('') === b.join('')) return 'same';
+    var small = a.length < b.length ? a : b, big = small === a ? b : a;
+    if (small.length >= 2 && small.every(function(w) { return big.indexOf(w) >= 0; })) near = true;
+    if (1 - ecLev(ka, kb) / Math.max(ka.length, kb.length) >= 0.8) near = true;
+  }
+  return near ? 'near' : 'diff';
+}
+function ecNat(v) {
+  var c = String(v || '').trim().toUpperCase(); if (!c) return '';
+  if (c.length === 2) { var k = Object.keys(SQUASH_TO_ISO2).find(function(x) { return SQUASH_TO_ISO2[x] === c.toLowerCase(); }); c = k || c; }
+  else if (c.length > 3) { var n = Object.keys(COUNTRY_NAMES).find(function(x) { return x.length === 3 && COUNTRY_NAMES[x].toUpperCase() === c; }); c = n || c; }
+  return EC_NAT[c] || c;
+}
+function ecNatSame(a, b) {
+  a = ecNat(a); b = ecNat(b);
+  if (!a || !b || a === b) return true;
+  if ((a === 'GBR' && EC_GB.indexOf(b) >= 0) || (b === 'GBR' && EC_GB.indexOf(a) >= 0)) return true;
+  return (a === 'IRL' && b === 'NIR') || (a === 'NIR' && b === 'IRL');
+}
+function ecIso(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (v instanceof Date) return isNaN(v) ? '' : v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+  if (typeof v === 'number') return v > 0 && v < 80000 ? new Date(Math.round((Math.floor(v) - 25569) * 864e5)).toISOString().slice(0, 10) : '';
+  var s = String(v).trim(), m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0].slice(0, 10);
+  m = s.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : '';
+}
+function ecDate(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '.' + m[2] + '.' + m[1] : '–'; }
+// Kurzer Fingerabdruck, damit keine Klardaten gespeichert werden müssen
+function ecHash(s) { var a = 5381, b = 52711; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 ^ c) >>> 0; } return a.toString(36) + b.toString(36); }
+function ecOwnSig(p) { return ecHash([ecId(p.member_id), String(p.lastname || '').trim(), String(p.firstname || '').trim(), ecIso(p.dob), ecNat(p.country)].join('|')); }
+
+// Zeilen des ESF-Exports -> Verzeichnis nach ESID und nach Name + Geburtsdatum
+function ecParseRows(aoa) {
+  var h = -1, col = {};
+  for (var i = 0; i < Math.min(aoa.length, 10) && h < 0; i++) {
+    var names = (aoa[i] || []).map(function(x) { return String(x || '').trim().toLowerCase(); });
+    if (names.indexOf('member id') >= 0 && names.indexOf('last name') >= 0 && names.indexOf('first name') >= 0 && names.indexOf('birth date') >= 0) { h = i; names.forEach(function(n, k) { if (!(n in col)) col[n] = k; }); }
+  }
+  if (h < 0) return null;
+  var byId = new Map(), byPerson = new Map();
+  for (var r = h + 1; r < aoa.length; r++) {
+    var row = aoa[r] || [], get = function(n) { var x = col[n] === undefined ? '' : row[col[n]]; return x === null || x === undefined ? '' : x; };
+    var id = ecId(get('member id')); if (!id) continue;
+    var act = !('active' in col) || /^(true|1|yes|ja|wahr)$/i.test(String(get('active')).trim()), old = byId.get(id);
+    if (old) { old.active = old.active || act; continue; }
+    var join = function(a, b) { return [a, b].map(function(x) { return String(x).trim(); }).filter(Boolean).join(' '); };
+    var e = { id: id, first: join(get('first name'), get('middle name')), last: join(get('last name'), get('last name 2')), dob: ecIso(get('birth date')), nat: String(get('nationality')).trim(), active: act };
+    byId.set(id, e);
+    if (e.dob) ecPersonKeys(e.first, e.last, e.dob).forEach(function(k) { if (byPerson.has(k)) byPerson.get(k).push(e); else byPerson.set(k, [e]); });
+  }
+  return { byId: byId, byPerson: byPerson };
+}
+function ecPersonKeys(first, last, dob) { return Array.from(new Set(ecForms(first + ' ' + last).map(function(w) { return ecKey(w) + '|' + dob; }))); }
+function ecFindPerson(f, p) {
+  var dob = ecIso(p.dob), out = []; if (!dob) return out;
+  ecPersonKeys(p.firstname || '', p.lastname || '', dob).forEach(function(k) { (f.byPerson.get(k) || []).forEach(function(e) { if (out.indexOf(e) < 0) out.push(e); }); });
+  return out.sort(function(a, b) { return b.active - a.active; });
+}
+// Ein Teilnehmer gegen die Datei: { result, issues, esf, others }
+function ecCheck(f, p) {
+  var id = ecId(p.member_id), same = ecFindPerson(f, p);
+  if (!id) return { result: esidWasRequested(p) ? 'requested' : 'missing', issues: [], esf: null, others: same, key: '' };
+  var e = f.byId.get(id), others = same.filter(function(x) { return x.id !== id; });
+  if (!e) { var pre = f.byId.get('ES' + id); if (pre && others.indexOf(pre) < 0) others.unshift(pre); return { result: 'unknown', issues: [], esf: null, others: others, key: 'unknown' }; }
+  var iss = [], nm = ecCompareName(p.firstname || '', p.lastname || '', e.first, e.last), dob = ecIso(p.dob), dobSame = !!dob && !!e.dob && dob === e.dob, dobDiff = !!dob && !!e.dob && dob !== e.dob;
+  if (nm !== 'same' && !dobSame && (nm === 'diff' || dobDiff)) iss.push('person');
+  else { if (nm !== 'same') iss.push('name'); if (dobDiff) iss.push('dob'); if (!ecNatSame(p.country, e.nat)) iss.push('nat'); if (!e.active) iss.push('inactive'); if (others.length) iss.push('multi'); }
+  return { result: iss.length ? 'dev' : 'ok', issues: iss, esf: e, others: others,
+    key: ecHash(iss.join(',') + '|' + [e.id, e.first, e.last, e.dob, e.nat, e.active].join('|') + '|' + others.map(function(x) { return x.id; }).sort().join(',')) };
+}
+// Aktueller Stand für die Anzeige. Entscheidungen gelten nur, solange sich die Daten nicht geändert haben.
+function ecState(p) {
+  var s = _ec.stored[p.id], own = ecOwnSig(p), r, c = null;
+  if (_ec.file) { c = ecCheck(_ec.file, p); r = { result: c.result, issues: c.issues, key: c.key }; }
+  else if (!ecId(p.member_id)) r = { result: esidWasRequested(p) ? 'requested' : 'missing', issues: [], key: '' };
+  else if (!s) r = { result: 'never', issues: [], key: '' };
+  else if (s.own_sig !== own) r = { result: 'changed', issues: [], key: '' };
+  else r = { result: s.result, issues: s.issues || [], key: s.check_key || '' };
+  var dec = s && s.decision && s.own_sig === own && s.check_key === r.key ? s.decision : '';
+  var group = dec === 'rejected' ? 'dev' : dec ? 'ok' : r.result === 'dev' || r.result === 'ok' ? r.result : r.result === 'requested' || r.result === 'missing' ? 'noid' : 'open';
+  return { p: p, result: r.result, issues: r.issues, key: r.key, dec: dec, group: group, esf: c && c.esf, others: c ? c.others : [], stored: s, own: own };
+}
+
+async function loadEsidCheck() {
+  var ev = currentEventId, box = document.getElementById('ecBody');
+  _ec.edit = null; _ec.list = []; _ec.stored = {}; _ec.eventId = ev; _ec.filter = '';
+  if (!ev) { box.innerHTML = '<p style="color:var(--text2)">Bitte zuerst ein Event aktivieren.</p>'; return; }
+  box.innerHTML = '<p style="color:var(--text2)">Lade Teilnehmer …</p>';
+  try {
+    var all = await loadAllEventRows('id,lastname,firstname,dob,country,member_id,role,email,group_tp,group_leader_email,group_leader_firstname,group_leader_lastname,entry_source,withdraw,confirm_status' + (_companionReady ? ',esid_pending' : ''));
+    var st = {}, ok = true;
+    for (var from = 0; ; from += 1000) {
+      var r = await db.from('esid_checks').select('*').eq('event_id', ev).order('participant_id').range(from, from + 999);
+      if (r.error) { if (!ecNoTable(r.error)) throw r.error; ok = false; break; }
+      (r.data || []).forEach(function(x) { st[x.participant_id] = x; });
+      if ((r.data || []).length < 1000) break;
+    }
+    if (_ec.eventId !== ev || currentEventId !== ev) return;
+    _ec.list = all.filter(function(p) { return !rpIsOut(p); }).sort(function(a, b) { return rpName(a).localeCompare(rpName(b), 'de'); });
+    _ec.stored = st; _ec.saveOk = ok;
+    if (_ec.file && ok) await ecSaveAll();
+    renderEsidCheck();
+  } catch (e) { box.innerHTML = '<p style="color:var(--red)">Laden fehlgeschlagen: ' + esc(e.message || e) + '</p><button class="btn" onclick="loadEsidCheck()">Erneut versuchen</button>'; }
+}
+function ecNoTable(e) { return e.code === '42P01' || e.code === 'PGRST205' || /esid_checks/.test(e.message || '') && /does not exist|schema cache|could not find/i.test(e.message || ''); }
+
+async function ecPickFile(input) {
+  var file = input.files[0]; input.value = ''; if (!file || _ec.busy) return;
+  _ec.busy = true; var info = document.getElementById('ecFileInfo'); info.textContent = 'Lese ' + file.name + ' … das kann ein paar Sekunden dauern.';
+  await new Promise(function(r) { setTimeout(r, 50); });
+  try {
+    var XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
+    var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }), dir = null;
+    for (var i = 0; i < wb.SheetNames.length && !dir; i++) dir = ecParseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[i]], { header: 1, raw: true, defval: '' }));
+    if (!dir || !dir.byId.size) { alert('Das ist kein ESF-Mitglieder-Export.\n\nErwartet werden die Spalten Member ID, First name, Last name und Birth date.'); return; }
+    var m = file.name.match(/(20\d{2})(\d{2})(\d{2})/);
+    dir.date = m ? m[1] + '-' + m[2] + '-' + m[3] : ecIso(new Date(file.lastModified));
+    _ec.file = dir; _ec.filter = '';
+    if (_ec.eventId && _ec.saveOk) await ecSaveAll();
+    toast(dir.byId.size.toLocaleString('de-DE') + ' ESIDs gelesen und verglichen');
+  } catch (e) { alert('Die Datei konnte nicht gelesen werden: ' + (e.message || e)); }
+  finally { _ec.busy = false; if (currentPage === 'esidcheck') renderEsidCheck(); }
+}
+function ecRow(s) {
+  var old = s.stored || {};
+  return { participant_id: s.p.id, event_id: _ec.eventId, result: s.result, issues: s.issues, check_key: s.key, own_sig: s.own, file_date: _ec.file ? _ec.file.date : old.file_date || null,
+    checked_at: new Date().toISOString(), decision: s.dec || null, decided_at: s.dec ? old.decided_at : null, decided_by: s.dec ? old.decided_by : null };
+}
+async function ecWrite(rows) {
+  for (var i = 0; i < rows.length; i += 200) {
+    var part = rows.slice(i, i + 200), r = await db.from('esid_checks').upsert(part, { onConflict: 'participant_id' });
+    if (r.error) { if (ecNoTable(r.error)) _ec.saveOk = false; throw r.error; }
+    part.forEach(function(x) { _ec.stored[x.participant_id] = x; });
+  }
+}
+async function ecSaveAll() {
+  if (!canWrite('esidcheck')) return;
+  try { await ecWrite(_ec.list.map(ecState).filter(function(s) { return ecId(s.p.member_id); }).map(ecRow)); }
+  catch (e) { toast('⚠️ Ergebnis nicht gespeichert: ' + (e.message || e)); }
+}
+function ecFind(id) { return _ec.list.find(function(p) { return p.id === id; }); }
+// decision: accepted = „Passt so“, confirmed = „Stimmt“, rejected = „Stimmt nicht“, '' = zurücknehmen
+async function ecDecide(id, decision) {
+  var p = ecFind(id); if (!p || !canWrite('esidcheck')) return;
+  if (!_ec.saveOk) { alert('Entscheidungen können erst gespeichert werden, wenn sql-esid-pruefung.sql in Supabase ausgeführt wurde.'); return; }
+  var s = ecState(p); s.dec = decision;
+  if (s.result === 'never' || s.result === 'changed') { s.result = 'unknown'; s.issues = []; s.key = 'unknown'; }
+  var row = ecRow(s); if (decision) { row.decided_at = new Date().toISOString(); row.decided_by = currentUserEmail || null; }
+  try { await ecWrite([row]); } catch (e) { alert('Nicht gespeichert: ' + (e.message || e)); return; }
+  renderEsidCheck();
+}
+// Ändert nur die angegebenen Felder und nur, wenn der Eintrag seit dem Laden unverändert ist
+async function ecUpdateParticipant(p, patch) {
+  var q = await db.from('participants').select('lastname,firstname,member_id').eq('id', p.id).single(); if (q.error) throw q.error;
+  if (['lastname', 'firstname', 'member_id'].some(function(k) { return (q.data[k] || '') !== (p[k] || ''); })) throw new Error('Der Eintrag wurde inzwischen geändert. Bitte die Seite neu laden.');
+  var r = await db.from('participants').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', p.id).select('id');
+  if (r.error) throw r.error; if (!(r.data || []).length) throw new Error('Keine Berechtigung');
+  Object.assign(p, patch);
+}
+async function ecTakeName(id) {
+  var p = ecFind(id), s = p && ecState(p); if (!s || !s.esf || !canWrite('esidcheck')) return;
+  if (!confirm('Name beim Teilnehmer ändern?\n\nBisher: ' + rpName(p) + '\nNeu: ' + s.esf.last + ', ' + s.esf.first)) return;
+  try { await ecUpdateParticipant(p, { lastname: s.esf.last, firstname: s.esf.first }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  await ecAfterChange(p, 'Name geändert');
+}
+async function ecAfterChange(p, msg) {
+  _ec.edit = null;
+  if (_ec.file && _ec.saveOk) { try { await ecWrite([ecRow(ecState(p))]); } catch (e) { toast('⚠️ Prüfergebnis nicht gespeichert'); } }
+  toast('✅ ' + msg); renderEsidCheck();
+}
+function ecEdit(id, val) {
+  _ec.edit = id; renderEsidCheck();
+  var i = document.getElementById('ecNewId'); if (i) { if (val) i.value = val; ecPreviewId(); i.focus(); }
+}
+function ecPreviewId() {
+  var i = document.getElementById('ecNewId'), o = document.getElementById('ecNewInfo'); if (!i || !o) return;
+  var id = ecId(i.value), e = _ec.file && _ec.file.byId.get(id);
+  o.textContent = !id ? '' : e ? 'Gehört zu: ' + e.first + ' ' + e.last + ', ' + ecDate(e.dob) + ', ' + e.nat + (e.active ? '' : ', nicht aktiv') : _ec.file ? 'Steht nicht in der ESF-Datei' : 'ESF-Datei einlesen, um den Namen zu sehen';
+}
+async function ecSaveId(id) {
+  var p = ecFind(id), neu = ecId(document.getElementById('ecNewId').value); if (!p || !canWrite('esidcheck')) return;
+  if (!/^[A-Z]{2}\d{6,12}$/.test(neu)) { document.getElementById('ecNewInfo').textContent = 'Bitte eine gültige ESID eingeben, z. B. ES123456789'; return; }
+  if (neu === ecId(p.member_id)) { _ec.edit = null; renderEsidCheck(); return; }
+  var dup = null;
+  try { dup = (await loadAllEventRows('id,lastname,firstname,member_id')).find(function(x) { return x.id !== p.id && ecId(x.member_id) === neu; }); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  if (dup) { alert('Diese ESID ist in diesem Event schon bei ' + rpName(dup) + ' eingetragen.'); return; }
+  var patch = { member_id: neu }; if ('esid_pending' in p) patch.esid_pending = false;
+  try { await ecUpdateParticipant(p, patch); } catch (e) { alert('Nicht geändert: ' + (e.message || e)); return; }
+  await ecAfterChange(p, 'ESID geändert');
+}
+function ecOpenEsf(id) {
+  var p = ecFind(id); if (!p) return;
+  var w = window.open(EC_ESF_URL, '_blank'); if (w) w.opener = null;
+  navigator.clipboard.writeText(ecId(p.member_id)).then(function() { toast('ESID kopiert, auf der ESF-Seite einfügen'); }, function() { toast('Kopieren nicht möglich: ' + ecId(p.member_id)); });
+}
+// Anschreiben: fremde Daten aus der ESF-Datei stehen bewusst nicht im Text
+function ecMail(id) {
+  var p = ecFind(id); if (!p) return;
+  var s = ecState(p), grp = /^GRP-/i.test(p.group_tp || '') || !!gpMail(p.group_leader_email), to = gpMail(grp ? p.group_leader_email : p.email);
+  var hello = (grp ? p.group_leader_firstname : p.firstname) || (grp ? 'Group Leader' : 'Player'), nm = ((p.firstname || '') + ' ' + (p.lastname || '')).trim(), h = function(k) { return s.issues.indexOf(k) >= 0; };
+  var why = !ecId(p.member_id) ? 'we do not have an ESID for this registration yet.' : s.dec === 'rejected' || h('person') ? 'the ESID entered does not match this person in the records of the European Squash Federation.'
+    : h('inactive') && s.issues.length === 1 ? 'the ESID is correct, but the membership is not active at the European Squash Federation.' : s.issues.length ? 'some details do not match the records of the European Squash Federation (' + [h('name') && 'name', h('dob') && 'date of birth', h('nat') && 'nationality', h('inactive') && 'membership not active', h('multi') && 'more than one ESID'].filter(Boolean).join(', ') + ').' : 'we could not find the ESID entered in the records of the European Squash Federation.';
+  var ask = h('inactive') && s.issues.length === 1 ? 'Please activate the membership at the European Squash Federation and let us know when this is done.' : 'Please check the details and send us the correct information by replying to this email.';
+  var old = document.getElementById('ecMailModal'); if (old) old.remove();
+  var m = document.createElement('div'); m.className = 'modal-overlay open'; m.id = 'ecMailModal';
+  m.innerHTML = '<div class="modal" role="dialog" aria-label="Anschreiben"><button class="modal-close" aria-label="Schließen" onclick="document.getElementById(\'ecMailModal\').remove()">×</button><h2 style="margin-bottom:12px">' + (grp ? 'Gruppenleiter anschreiben' : 'Teilnehmer anschreiben') + '</h2>'
+    + '<div class="form-group" style="margin-bottom:10px"><label for="ecTo">An</label><input id="ecTo" type="email"></div><div class="form-group" style="margin-bottom:10px"><label for="ecSub">Betreff</label><input id="ecSub" type="text"></div><div class="form-group"><label for="ecTxt">Text</label><textarea id="ecTxt" rows="13"></textarea></div>'
+    + '<p style="font-size:12px;color:var(--text2);margin:10px 0">Die Mail öffnet sich in deinem Mailprogramm. Gesendet wird erst dort.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="document.getElementById(\'ecMailModal\').remove()">Abbrechen</button><button class="btn primary" onclick="ecMailOpen()">E-Mail öffnen</button></div></div>';
+  document.body.appendChild(m);
+  document.getElementById('ecTo').value = to;
+  document.getElementById('ecSub').value = (currentEventName || 'Tournament') + ': please check the ESID of ' + nm;
+  document.getElementById('ecTxt').value = 'Dear ' + hello + ',\n\nthank you for the registration for ' + (currentEventName || 'the tournament') + '. While checking the entries we noticed the following:\n\nName: ' + nm + '\nESID: ' + (p.member_id || '-') + '\n\nFor this entry, ' + why + '\n\n' + ask + '\n\nKind regards\nTournament Organisation';
+}
+function ecMailOpen() {
+  var g = function(i) { return document.getElementById(i).value.trim(); };
+  if (!gpMail(g('ecTo'))) { toast('⚠️ Bitte eine gültige E-Mail-Adresse eintragen'); return; }
+  window.location.href = 'mailto:' + encodeURIComponent(g('ecTo')) + '?subject=' + encodeURIComponent(g('ecSub')) + '&body=' + encodeURIComponent(g('ecTxt').replace(/\n/g, '\r\n'));
+  document.getElementById('ecMailModal').remove();
+}
+function ecFilter(f) { _ec.filter = f; _ec.edit = null; renderEsidCheck(); }
+function ecSearch(v) { _ec.q = v; ecRenderRows(); }
+
+function renderEsidCheck() {
+  var box = document.getElementById('ecBody'), info = document.getElementById('ecFileInfo');
+  if (_ec.busy || !_ec.eventId) return;
+  if (!canWrite('esidcheck')) info.textContent = 'Nur lesen: Ergebnisse werden nicht gespeichert.';
+  else if (_ec.file) info.textContent = 'ESF-Datei vom ' + ecDate(_ec.file.date) + ' · ' + _ec.file.byId.size.toLocaleString('de-DE') + ' ESIDs';
+  else { var last = Object.values(_ec.stored).map(function(x) { return x.file_date || ''; }).sort().pop(); info.textContent = last ? 'Zuletzt geprüft mit der ESF-Datei vom ' + ecDate(last) + '. Für Namen, Vorschläge und neue Anmeldungen bitte die Datei erneut einlesen.' : 'Noch keine ESF-Datei eingelesen.'; }
+  var st = _ec.list.map(ecState), n = function(g) { return st.filter(function(s) { return g === 'all' || s.group === g; }).length; };
+  if (!_ec.filter) _ec.filter = n('dev') ? 'dev' : 'all';
+  var tile = function(l, g, c) { return '<div class="stat"><div style="font-size:12px;color:var(--text2)">' + l + '</div><div style="font-size:22px;font-weight:600;color:var(--' + c + ')">' + n(g) + '</div></div>'; };
+  box.innerHTML = (_ec.saveOk ? '' : '<div style="padding:12px 14px;margin-bottom:14px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;font-size:13px"><strong>Ergebnisse werden noch nicht gespeichert.</strong> Bitte einmal sql-esid-pruefung.sql in Supabase ausführen und die Seite neu laden.</div>')
+    + '<div class="stats-grid">' + tile('Bestätigt', 'ok', 'green') + tile('Abweichung', 'dev', 'amber') + tile('Noch zu prüfen', 'open', 'text') + tile('Ohne ESID', 'noid', 'text') + '</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center">' + [['all', 'Alle'], ['dev', 'Abweichung'], ['open', 'Noch zu prüfen'], ['noid', 'Ohne ESID'], ['ok', 'Bestätigt']].map(function(f) {
+        return '<button class="btn' + (_ec.filter === f[0] ? ' primary' : '') + '" aria-pressed="' + (_ec.filter === f[0]) + '" onclick="ecFilter(\'' + f[0] + '\')">' + f[1] + ' (' + n(f[0]) + ')</button>'; }).join('')
+    + '<div class="form-group" style="margin-left:auto"><input type="search" id="ecQ" aria-label="Name oder ESID suchen" placeholder="Name oder ESID suchen" oninput="ecSearch(this.value)"></div></div><div id="ecRows"></div>';
+  document.getElementById('ecQ').value = _ec.q; ecRenderRows();
+}
+function ecRenderRows() {
+  var may = canWrite('esidcheck'), q = _ec.q.trim().toLowerCase();
+  var rows = _ec.list.map(ecState).filter(function(s) { return (_ec.filter === 'all' || s.group === _ec.filter) && (!q || (rpName(s.p) + ' ' + (s.p.firstname || '') + ' ' + (s.p.lastname || '') + ' ' + (s.p.member_id || '')).toLowerCase().indexOf(q) >= 0); });
+  var sub = function(t) { return '<div style="font-size:12px;color:var(--text2)">' + t + '</div>'; };
+  var btn = function(l, fn, id, extra) { return '<button class="btn" data-id="' + esc(id) + '"' + (extra ? ' data-x="' + esc(extra) + '"' : '') + ' onclick="' + fn + '">' + l + '</button>'; };
+  var badge = function(k) { var l = EC_LABEL[k], c = l[1]; return '<span class="status" style="margin:0 4px 4px 0;background:var(--' + (c === 'text2' ? 'bg2' : c + '-bg') + ');color:var(--' + c + ')">' + l[0] + '</span>'; };
+  document.getElementById('ecRows').innerHTML = !rows.length ? '<p style="color:var(--text2)">Keine Teilnehmer in dieser Ansicht.</p>' :
+    '<div class="table-wrap"><table style="min-width:860px"><thead><tr><th style="width:25%">In der Anmeldung</th><th style="width:25%">Beim ESF</th><th>Ergebnis</th></tr></thead><tbody>' + rows.map(function(s) {
+      var p = s.p, e = s.esf, id = p.id, h = function(k) { return s.issues.indexOf(k) >= 0; }, mark = function(k, t) { return h(k) || h('person') ? '<strong style="color:var(--amber)">' + t + '</strong>' : t; };
+      var left = '<strong>' + esc(rpName(p)) + '</strong>' + sub(esc(p.member_id || 'keine ESID') + ' · ' + ecDate(p.dob) + ' · ' + esc(p.country || '–') + (p.role && p.role !== 'Player' ? ' · ' + esc(p.role) : ''));
+      var mid = e ? mark('name', esc(e.last + ', ' + e.first)) + sub(mark('dob', ecDate(e.dob)) + ' · ' + mark('nat', esc(e.nat || '–')) + (e.active ? '' : ' · nicht aktiv')) + (!p.dob ? sub('In der Anmeldung fehlt das Geburtsdatum') : '')
+        : sub(_ec.file ? 'Kein Eintrag zu dieser ESID'.replace('zu dieser ESID', p.member_id ? 'zu dieser ESID' : 'möglich') : 'Datei nicht geladen');
+      if (!p.member_id && _ec.file) mid = sub(s.others.length ? 'Gefunden über Name und Geburtsdatum' : 'Keine passende Person gefunden');
+      var res = '', act = '';
+      if (s.dec && s.dec !== 'rejected') res = '<span class="status paid">Bestätigt</span>' + sub('Von dir bestätigt' + (s.stored.decided_at ? ', ' + ecDate(ecIso(new Date(s.stored.decided_at))) : '') + (s.issues.length ? ' trotz: ' + s.issues.map(function(k) { return EC_LABEL[k][0]; }).join(', ') : ''));
+      else if (s.dec === 'rejected') res = badge('rejected');
+      else if (s.result === 'ok') res = '<span class="status paid">Bestätigt</span>';
+      else if (s.result === 'dev') res = s.issues.map(badge).join('');
+      else res = badge(s.result);
+      if (s.others.length && !(s.dec && s.dec !== 'rejected')) res += s.others.slice(0, 3).map(function(o) { return sub((h('multi') ? 'Weitere ESID: ' : 'Vorschlag: ') + '<strong>' + esc(o.id) + '</strong> ' + esc(o.first + ' ' + o.last) + ', ' + ecDate(o.dob) + (o.active ? '' : ', nicht aktiv') + (may ? ' ' + btn('Übernehmen …', 'ecEdit(this.dataset.id,this.dataset.x)', id, o.id) : '')); }).join('');
+      if (may) {
+        if (_ec.edit === id) act = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><div class="form-group"><input id="ecNewId" aria-label="Neue ESID" placeholder="ES123456789" value="' + esc(p.member_id || '') + '" oninput="ecPreviewId()"></div>' + btn('ESID speichern', 'ecSaveId(this.dataset.id)', id) + btn('Abbrechen', 'ecEdit(null)', id) + '</div><div id="ecNewInfo" aria-live="polite" style="font-size:12px;color:var(--text2);margin-top:4px"></div>';
+        else if (s.dec) act = btn('Entscheidung zurücknehmen', "ecDecide(this.dataset.id,'')", id) + (s.dec === 'rejected' ? btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id) : '');
+        else if (s.result === 'dev') act = btn('Passt so', "ecDecide(this.dataset.id,'accepted')", id) + (h('name') && e ? btn('ESF-Namen übernehmen', 'ecTakeName(this.dataset.id)', id) : '') + btn('ESID ändern', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+        else if (s.group === 'open') act = btn('ESID kopieren und ESF öffnen', 'ecOpenEsf(this.dataset.id)', id) + btn('Stimmt', "ecDecide(this.dataset.id,'confirmed')", id) + btn('Stimmt nicht', "ecDecide(this.dataset.id,'rejected')", id) + btn('ESID ändern', 'ecEdit(this.dataset.id)', id);
+        else if (s.group === 'noid') act = btn('ESID eintragen', 'ecEdit(this.dataset.id)', id) + btn('Anschreiben', 'ecMail(this.dataset.id)', id);
+      }
+      return '<tr><td style="vertical-align:top">' + left + '</td><td style="vertical-align:top">' + mid + '</td><td style="vertical-align:top;white-space:normal">' + res + (act ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + act + '</div>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
 async function _companionMailConfig() {
   var key = 'companion_mail_' + (currentEventId || 'default'), r = await db.from('app_settings').select('key,value').in('key', [key, 'companion_mail_tpl']);
   if (r.error) throw r.error;
@@ -23446,6 +23759,7 @@ function recomputeEventRole() {
 function canAccess(page) {
   if (page === 'tpimport' || page === 'tpexport') page = 'import';
   if (page === 'registrations') page = 'waitlist';
+  if (page === 'esidcheck') page = 'participants';
   if (noEventAccess) return 'hidden';
   if (!currentUserRole || currentUserRole === 'Admin') return 'write';
   var roleObj = (userRolesCache || []).find(function(r) { return r.name === currentUserRole; });
